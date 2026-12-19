@@ -12,8 +12,8 @@ from pipeline.core import (
     Box,
     VehicleAccumulator,
     associate_plate,
-    confidence_value,
 )
+from pipeline.recognizers import create_plate_reader
 
 COCO_VEHICLE_CLASSES = {2: "car", 3: "motorcycle", 5: "bus", 7: "truck"}
 CSV_COLUMNS = ("vehicle_class", "plate_text", "first_seen_seconds")
@@ -52,9 +52,12 @@ def process_video(
     *,
     plate_stride: int = 5,
     max_seconds: float | None = None,
+    plate_engine: str = "fastalpr",
 ) -> int:
     if plate_stride < 1:
         raise ValueError("plate_stride must be at least 1")
+    if plate_engine not in {"fastalpr", "hyperlpr3"}:
+        raise ValueError(f"Unsupported plate-recognition engine: {plate_engine}")
     if max_seconds is not None and (
         not math.isfinite(max_seconds) or max_seconds <= 0
     ):
@@ -64,7 +67,6 @@ def process_video(
 
     import cv2
     import torch
-    from fast_alpr import ALPR
     from ultralytics import YOLO
 
     capture = cv2.VideoCapture(str(video_path))
@@ -86,7 +88,7 @@ def process_video(
         else:
             device = "cpu"
         detector = YOLO("yolo11n.pt")
-        alpr = ALPR(ocr_device="cpu")
+        plate_reader = create_plate_reader(plate_engine)
         accumulator = VehicleAccumulator()
         frame_index = 0
         while True:
@@ -123,19 +125,16 @@ def process_video(
                     vehicles.append((track_id, vehicle_box))
 
             if vehicles and frame_index % plate_stride == 0:
-                for prediction in alpr.predict(frame):
-                    detection = prediction.detection
-                    plate_box = detection.bounding_box
+                for reading in plate_reader.predict(frame):
                     plate_track_id = associate_plate(
-                        Box(plate_box.x1, plate_box.y1, plate_box.x2, plate_box.y2),
-                        vehicles,
+                        reading.box, vehicles
                     )
-                    if plate_track_id is None or prediction.ocr is None:
+                    if plate_track_id is None:
                         continue
                     accumulator.observe_plate(
                         plate_track_id,
-                        prediction.ocr.text,
-                        confidence_value(prediction.ocr.confidence),
+                        reading.text,
+                        reading.confidence,
                     )
             frame_index += 1
     finally:
@@ -164,6 +163,12 @@ def parse_args() -> argparse.Namespace:
         help="Run plate detection every N frames (default: 5)",
     )
     parser.add_argument(
+        "--plate-engine",
+        choices=("fastalpr", "hyperlpr3"),
+        default="fastalpr",
+        help="Use global Latin OCR or Chinese-plate OCR (default: fastalpr)",
+    )
+    parser.add_argument(
         "--max-seconds",
         type=float,
         help="Optionally stop after this many seconds of video",
@@ -178,6 +183,7 @@ def main() -> None:
         args.output,
         plate_stride=args.plate_stride,
         max_seconds=args.max_seconds,
+        plate_engine=args.plate_engine,
     )
     print(f"Wrote {count} vehicle rows to {args.output.resolve()}")
 

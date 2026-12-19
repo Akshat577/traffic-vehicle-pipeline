@@ -1,3 +1,4 @@
 ultralytics==8.4.240
 fast-alpr[onnx]==0.4.0
+hyperlpr3==0.1.3
 pytest>=8,<9

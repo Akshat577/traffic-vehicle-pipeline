@@ -117,6 +117,7 @@ def run_benchmark(
     fps: float = 30.0,
     plate_stride: int = 5,
     tolerance_seconds: float = 1.0,
+    plate_engine: str = "hyperlpr3",
 ) -> dict[str, Any]:
     sequence_parts = Path(sequence).parts
     if len(sequence_parts) != 2 or any(part in {".", ".."} for part in sequence_parts):
@@ -138,6 +139,7 @@ def run_benchmark(
             video_path,
             predictions_path,
             plate_stride=plate_stride,
+            plate_engine=plate_engine,
         )
         predictions = read_rows(predictions_path)
     metrics = evaluate(predictions, truth, tolerance_seconds=tolerance_seconds)
@@ -147,6 +149,7 @@ def run_benchmark(
             "sequence": sequence,
             "frames": frame_count,
             "playback_fps_assumption": fps,
+            "plate_engine": plate_engine,
         }
     )
     return metrics
@@ -173,6 +176,12 @@ def main() -> None:
     )
     parser.add_argument("--plate-stride", type=int, default=5)
     parser.add_argument("--time-tolerance", type=float, default=1.0)
+    parser.add_argument(
+        "--plate-engine",
+        choices=("fastalpr", "hyperlpr3"),
+        default="hyperlpr3",
+        help="Use the Chinese-specialized engine for this sample by default",
+    )
     args = parser.parse_args()
     metrics = run_benchmark(
         args.dataset_root,
@@ -180,6 +189,7 @@ def main() -> None:
         fps=args.fps,
         plate_stride=args.plate_stride,
         tolerance_seconds=args.time_tolerance,
+        plate_engine=args.plate_engine,
     )
     print(json.dumps(metrics, indent=2))
 

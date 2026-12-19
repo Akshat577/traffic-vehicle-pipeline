@@ -1,9 +1,9 @@
 # 1. Summary
 
 - Built a pipeline that tracks cars, motorcycles, buses, and trucks and writes one `results.csv` row per vehicle.
-- On the 300-frame LMV-LP sample sequence: count precision 0.514, recall 1.000, F1 0.679.
-- Plate exact match was 0/30; OCR returned nonempty text for 13/30 matched labeled plates.
-- Results are narrow: one car-only sample sequence reconstructed at an assumed 30 FPS.
+- On the 300-frame LMV-LP sample sequence: count precision 0.514, recall 1.000, F1 0.679; class accuracy 0.868.
+- HyperLPR3 produced 2 exact plate matches among 30 labeled vehicles (0.067) and read text for 12 (0.400).
+- Results are narrow: one car-only sequence reconstructed at an assumed 30 FPS; these results do not establish performance on other classes or locations.
 
 # 2. Data
 
@@ -36,6 +36,11 @@ At inference, the pipeline uses public pretrained models:
   for OCR. These software projects are MIT-licensed. Model files are not
   redistributed here; check the upstream model-card terms before redistributing
   or deploying the downloaded weights.
+- HyperLPR3 is an optional Chinese-plate recognizer from
+  [its upstream repository](https://github.com/szad670401/HyperLPR), whose
+  package metadata states Apache License 2.0. The benchmark uses it because the
+  sample is Chinese; FastALPR remains the default for general Latin-script
+  traffic. Check upstream for terms on downloaded model artifacts.
 
 For the dataset benchmark, non-alphanumeric characters were removed while
 preserving Unicode letters/digits, and the most frequent label per track was
@@ -47,10 +52,10 @@ normalization.
 YOLO11n detects COCO vehicle classes on each frame; ByteTrack supplies temporary
 track IDs. Observations sharing an ID are collapsed to one row, with the most
 frequent class and earliest timestamp. FastALPR runs every fifth frame by
-default. A detected plate is assigned to the smallest vehicle box containing
-its center; normalized OCR strings are accumulated and the highest
-confidence-sum vote is written. The output is sorted by first-seen time and
-written atomically to `results.csv`.
+default; HyperLPR3 can be selected for Chinese plates. A detected plate is
+assigned to the smallest vehicle box containing its center; normalized OCR
+strings are accumulated and the highest confidence-sum vote is written. The
+output is sorted by first-seen time and written atomically to `results.csv`.
 
 The benchmark script reconstructs the labeled frame sequence as a temporary
 video, runs the same pipeline as a user-supplied video, and compares output
@@ -64,29 +69,30 @@ text to match.
 
 | What you measured | Result | How many items | On which data |
 |---|---:|---:|---|
-| Vehicle count precision / recall / F1 | 0.514 / 1.000 / 0.679 | 74 predicted tracks; 38 labeled vehicles; 38 matches | LMV-LP sample, `static2move/336` |
+| Vehicle count precision / recall / F1 | 0.514 / 1.000 / 0.679 | 74 predicted tracks; 38 labeled vehicles; 38 matches | LMV-LP sample, `static2move/336`; HyperLPR3 |
 | Vehicle class accuracy | 0.868 (33/38) | 38 time-matched vehicles | Same sequence; all reference labels are car |
-| Plate read coverage | 0.433 (13/30) | 30 matched vehicles with usable plate labels | Same sequence |
-| Plate exact-match rate | 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence |
-| Focused unit tests | 11/11 passed | 11 tests | Synthetic fixtures |
+| HyperLPR3 plate read coverage | 0.400 (12/30) | 30 matched vehicles with usable plate labels | Same sequence |
+| HyperLPR3 plate exact-match rate | 0.067 (2/30) | 30 matched vehicles with usable plate labels | Same sequence |
+| FastALPR baseline plate read coverage / exact match | 0.433 (13/30) / 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence; initial baseline |
+| Focused tests | 16/16 passed | 16 tests | Synthetic fixtures and mocked adapters |
 
 Count metrics use an order-preserving timestamp match with a 0.5-second
 tolerance. The 30-plate denominator excludes eight tracks with no usable
-normalized reference text. The synthetic evaluator fixtures are also runnable
-as documented in `setup.md`; their metrics are a harness check, not model
-performance. The benchmark ran on Python 3.12.9, PyTorch 2.7.0, Ultralytics
-8.4.240, and FastALPR 0.4.0 on Apple MPS/CoreML; other runtimes may vary.
+normalized reference text. The initial FastALPR baseline had the same count
+and class metrics, but zero exact plate matches. The synthetic evaluator
+fixtures are also runnable as documented in `setup.md`; their metrics are a
+harness check, not model performance. The HyperLPR3 benchmark ran on Python
+3.12.9 and Ultralytics 8.4.240 on Apple MPS; other runtimes may vary.
 
 # 5. Where it fails
 
 On this sample, the pipeline produced 74 tracks for 38 labeled vehicles,
 indicating substantial over-counting or ID fragmentation. Despite matching
 all 38 labeled events by time, 5/38 matched rows had a non-car class. Plate
-OCR was the clearest failure: it read nonempty text for 13 of 30 usable plate
-labels, but none matched exactly. Most frame-level plate annotations in this
-sequence contain non-ASCII characters; limited script coverage and small,
-blurred or oblique plates are plausible causes, but the evaluation did not
-isolate them experimentally.
+OCR remains weak even with the Chinese-specific backend: it read nonempty text
+for 12 of 30 usable plate labels, but only two matched exactly. The initial
+FastALPR baseline read 13 but had no exact matches. Choosing a backend for the
+plate script alone does not solve recognition errors or track-level aggregation.
 
 - ByteTrack can lose IDs during occlusion, crowded traffic, abrupt camera
   motion, or long gaps; a lost-and-reacquired vehicle can become two rows.
@@ -102,8 +108,7 @@ isolate them experimentally.
 # 6. What you cut or did not finish, and why
 
 - No evaluation across all sample sequences, independent locations, or
-  non-car classes; the downloadable sample is large and this first pass uses
-  one sequence.
+  non-car classes; this run covers one sequence only.
 - No local plate fine-tuning, plate-format validation, line-crossing counting,
   or manual ID-switch correction; the baseline uses pretrained weights and
   tracker IDs.

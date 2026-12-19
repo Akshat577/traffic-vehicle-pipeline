@@ -34,9 +34,11 @@
    files.download("results.csv")
    ```
 
-The first run downloads YOLO11n and FastALPR's default ONNX plate detector and
-OCR weights. Keep internet access enabled while installing and during first
-inference. There are no credentials or mounted storage requirements.
+The first run downloads YOLO11n and the selected plate-recognition model
+weights. FastALPR is the default; `--plate-engine hyperlpr3` selects the
+Chinese-plate backend. Keep internet access enabled while installing and
+during first inference. There are no credentials or mounted storage
+requirements.
 
 ## Local setup
 
@@ -57,7 +59,8 @@ On Windows, activate the environment with `.venv\Scripts\activate`.
 
 ```text
 python -m pipeline.run --video INPUT [--output results.csv]
-                       [--plate-stride 5] [--max-seconds N]
+                       [--plate-stride 5] [--plate-engine fastalpr|hyperlpr3]
+                       [--max-seconds N]
 ```
 
 - `--output`: destination CSV; defaults to `results.csv` in the current
@@ -65,6 +68,9 @@ python -m pipeline.run --video INPUT [--output results.csv]
   `first_seen_seconds` columns.
 - `--plate-stride`: run plate detection on every Nth frame; defaults to 5.
   Vehicle detection/tracking still runs on every frame.
+- `--plate-engine`: defaults to `fastalpr`, intended for general Latin-script
+  plates; choose `hyperlpr3` for Chinese plates. The backend does not change
+  the rest of the detection, tracking, or aggregation pipeline.
 - `--max-seconds`: optional cap useful for a quick smoke test.
 
 The vehicle classes use COCO IDs for car, motorcycle, bus, and truck.
@@ -127,15 +133,18 @@ python -m pipeline.benchmark \
   --sequence static2move/336 \
   --fps 30 \
   --plate-stride 5 \
-  --time-tolerance 0.5
+  --time-tolerance 0.5 \
+  --plate-engine hyperlpr3
 ```
 
 The published sample contains ordered JPEG frames and per-frame JSON labels,
 not the original video. The benchmark reconstructs a temporary MP4 at the
 specified synthetic FPS, derives one ground-truth row per annotated car ID,
-runs inference, prints aggregate metrics only, and deletes its temporary
-video/CSV. `first_seen_seconds` therefore follows the assumed 30 FPS cadence,
-not verified source timestamps. To evaluate another included sequence, change
+runs inference with the Chinese-plate backend, prints aggregate metrics only,
+and deletes its temporary video/CSV. `first_seen_seconds` therefore follows
+the assumed 30 FPS cadence, not verified source timestamps. To reproduce the
+initial FastALPR comparison, replace `--plate-engine hyperlpr3` with
+`--plate-engine fastalpr`. To evaluate another included sequence, change
 `--sequence` to `move2move/137` or `move2static/168`.
 
 Vehicles are matched by first-seen time (within the tolerance), without using

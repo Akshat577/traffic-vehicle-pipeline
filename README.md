@@ -3,7 +3,8 @@
 This project reads a traffic video and writes `results.csv`, with one row per
 tracked vehicle: its COCO vehicle class, the best plate OCR text (or blank),
 and the first-seen timestamp. It uses YOLO11n + ByteTrack for detection/tracking
-and FastALPR for plate detection and OCR.
+and FastALPR for plate detection and OCR by default. HyperLPR3 can be selected
+for Chinese plates.
 
 **Status:** the pipeline has been run on one 300-frame sequence from the
 research-only LMV-LP sample. Count/class/plate metrics and their scope are in
@@ -20,6 +21,9 @@ python -m pipeline.run --video /path/to/traffic.mp4
 By default, the command writes `results.csv` to the current working directory.
 See [setup.md](setup.md) for Google Colab instructions, options, evaluation,
 and data-handling notes.
+
+Select the Chinese-plate OCR backend with `--plate-engine hyperlpr3`; the
+default `fastalpr` backend is intended for general Latin-script plates.
 
 Run the unit tests with:
 
