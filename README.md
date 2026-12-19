@@ -39,6 +39,9 @@ python -m pipeline.evaluate \
   --time-tolerance 1.0
 ```
 
+The synthetic evaluator check shown in the report is reproducible with the
+fixture CSVs under `tests/fixtures/`; it is a harness check, not model accuracy.
+
 Matching is order-preserving and based on first-seen timestamps; see
 [setup.md](setup.md) for metric definitions and caveats.
 

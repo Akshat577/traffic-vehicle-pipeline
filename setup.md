@@ -90,6 +90,16 @@ python -m pipeline.evaluate \
   --time-tolerance 1.0
 ```
 
+Reproduce the synthetic evaluator sanity-check metrics in `report.md` (not
+real-video model accuracy) with:
+
+```bash
+python -m pipeline.evaluate \
+  --predictions tests/fixtures/predictions_synthetic.csv \
+  --ground-truth tests/fixtures/ground_truth_synthetic.csv \
+  --time-tolerance 0.5
+```
+
 Vehicles are matched by first-seen time (within the tolerance), without using
 class or plate text to make the match. The matcher preserves timestamp order;
 this is ambiguous when vehicles enter in parallel lanes at nearly the same

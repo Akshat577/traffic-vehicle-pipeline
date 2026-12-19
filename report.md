@@ -48,14 +48,15 @@ precision/recall/F1, class accuracy, and exact plate match rate.
 | What you measured | Result | How many items | On which data |
 |---|---:|---:|---|
 | Focused unit tests | 8/8 passed | 8 tests | Synthetic fixtures |
+| Evaluator sanity check | Count F1 1.00; class accuracy 1.00; plate exact-match 0.50 | 2 vehicles; 2 reference plate strings | Synthetic CSV fixtures, not model output |
 | Vehicle count precision / recall / F1 | Not measured | 0 labeled vehicles | No traffic video run |
 | Vehicle class accuracy | Not measured | 0 matched vehicles | No traffic video run |
 | Plate exact-match rate | Not measured | 0 labeled plates | No traffic video run |
 
-The tests verify implementation behavior, not model accuracy or end-to-end
-video runtime. The evaluation script prints the metrics above when supplied
-with predictions and ground-truth CSVs; no evaluation numbers are fabricated
-for this report.
+The evaluator sanity check verifies CSV matching and metric calculations; the
+synthetic strings are not real plates. Tests and that fixture run verify
+implementation behavior, not model accuracy or end-to-end video runtime. No
+real-video accuracy numbers are available yet.
 
 # 5. Where it fails
 
