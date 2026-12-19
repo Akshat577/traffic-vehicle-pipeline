@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+*.pt
+*.onnx
+*.mp4
+*.mov
+*.avi
+results.csv
+.env

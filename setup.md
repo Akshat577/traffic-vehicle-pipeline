@@ -1,0 +1,106 @@
+# Setup and run
+
+## Google Colab (free T4)
+
+1. Start a new Colab notebook and, if available, choose **Runtime → Change
+   runtime type → T4 GPU**. The code falls back to CPU if CUDA is unavailable.
+2. Clone this public repository and install dependencies:
+
+   ```python
+   !git clone https://github.com/Akshat577/traffic-vehicle-pipeline.git
+   %cd traffic-vehicle-pipeline
+   !python -m pip install -r requirements.txt
+   ```
+
+3. Upload a video from your computer (no Drive mount or API key is needed):
+
+   ```python
+   from google.colab import files
+   uploaded = files.upload()
+   video_path = next(iter(uploaded))
+   ```
+
+4. Run the pipeline:
+
+   ```python
+   !python -m pipeline.run --video "$video_path" --output results.csv
+   ```
+
+   The one required output file is `results.csv` in the repository's current
+   working directory (the Colab notebook's `/content/traffic-vehicle-pipeline`
+   directory in the commands above). Download it with:
+
+   ```python
+   files.download("results.csv")
+   ```
+
+The first run downloads YOLO11n and FastALPR's default ONNX plate detector and
+OCR weights. Keep internet access enabled while installing and during first
+inference. There are no credentials or mounted storage requirements.
+
+## Local setup
+
+Use Python 3.10 or newer:
+
+```bash
+git clone https://github.com/Akshat577/traffic-vehicle-pipeline.git
+cd traffic-vehicle-pipeline
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pipeline.run --video /path/to/traffic.mp4 --output results.csv
+```
+
+On Windows, activate the environment with `.venv\Scripts\activate`.
+
+## Options
+
+```text
+python -m pipeline.run --video INPUT [--output results.csv]
+                       [--plate-stride 5] [--max-seconds N]
+```
+
+- `--output`: destination CSV; defaults to `results.csv` in the current
+  directory. The CSV has exactly `vehicle_class`, `plate_text`, and
+  `first_seen_seconds` columns.
+- `--plate-stride`: run plate detection on every Nth frame; defaults to 5.
+  Vehicle detection/tracking still runs on every frame.
+- `--max-seconds`: optional cap useful for a quick smoke test.
+
+The vehicle classes use COCO IDs for car, motorcycle, bus, and truck.
+ByteTrack IDs define a unique vehicle; if tracking loses and later reacquires a
+vehicle, it can be counted more than once. The plate text is the confidence-
+weighted vote across recognized frames, and is blank if no plate is read.
+
+## Tests and evaluation
+
+Run tests:
+
+```bash
+python -m pytest -q
+```
+
+To reproduce evaluation metrics, prepare a UTF-8 CSV with the exact output
+columns and one manually labeled row per vehicle, then run:
+
+```bash
+python -m pipeline.evaluate \
+  --predictions results.csv \
+  --ground-truth labels.csv \
+  --time-tolerance 1.0
+```
+
+Vehicles are matched by first-seen time (within the tolerance), without using
+class or plate text to make the match. The matcher preserves timestamp order;
+this is ambiguous when vehicles enter in parallel lanes at nearly the same
+time. Count precision/recall/F1 use matched rows, class accuracy is over
+matched rows, and plate exact-match rate is over matched rows whose reference
+plate is nonempty. Plate comparison ignores case and non-alphanumeric
+characters. A `null` rate means its denominator is empty.
+
+## Privacy and data
+
+Use only footage you are licensed or authorized to process. Plates and the
+generated CSV can identify people: keep both private, restrict access, and
+delete them when no longer needed. Do not commit footage, readable plate
+images, or results containing plate text to a public repository.
