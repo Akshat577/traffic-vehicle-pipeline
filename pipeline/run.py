@@ -76,7 +76,15 @@ def process_video(
         if not math.isfinite(fps) or fps <= 0:
             raise ValueError("Video reports an invalid frame rate")
 
-        device = 0 if torch.cuda.is_available() else "cpu"
+        if torch.cuda.is_available():
+            device: int | str = 0
+        elif (
+            getattr(torch.backends, "mps", None) is not None
+            and torch.backends.mps.is_available()
+        ):
+            device = "mps"
+        else:
+            device = "cpu"
         detector = YOLO("yolo11n.pt")
         alpr = ALPR(ocr_device="cpu")
         accumulator = VehicleAccumulator()

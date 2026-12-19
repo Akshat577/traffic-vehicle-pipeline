@@ -1,6 +1,12 @@
 import csv
 
-from pipeline.core import Box, VehicleAccumulator, associate_plate, confidence_value
+from pipeline.core import (
+    Box,
+    VehicleAccumulator,
+    associate_plate,
+    confidence_value,
+    normalize_plate_text,
+)
 from pipeline.run import write_results
 
 
@@ -48,6 +54,10 @@ def test_confidence_value_handles_missing_and_token_scores():
     assert confidence_value([]) == 0.0
     assert confidence_value([0.6, 0.8]) == 0.7
     assert confidence_value(0.9) == 0.9
+
+
+def test_plate_normalization_preserves_unicode_letters_and_digits():
+    assert normalize_plate_text("京-ab 123") == "京AB123"
 
 
 def test_results_csv_uses_required_columns_and_order(tmp_path):

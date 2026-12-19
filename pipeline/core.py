@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 VEHICLE_CLASSES = frozenset({"car", "motorcycle", "bus", "truck"})
+
+
+def normalize_plate_text(text: str) -> str:
+    return "".join(character for character in text.upper() if character.isalnum())
 
 
 @dataclass(frozen=True)
@@ -66,7 +69,7 @@ class VehicleAccumulator:
 
     def observe_plate(self, track_id: int, text: str, confidence: float) -> None:
         record = self._records.get(track_id)
-        normalized = re.sub(r"[^A-Z0-9]", "", text.upper())
+        normalized = normalize_plate_text(text)
         if record is None or not normalized:
             return
         record.plate_votes[normalized].append(max(0.0, confidence))

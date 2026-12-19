@@ -28,6 +28,8 @@ def test_evaluate_reports_counts_class_and_plate_accuracy():
     assert metrics["class_accuracy"] == 1.0
     assert metrics["plate_exact_match_rate"] == 0.5
     assert metrics["plate_evaluated_vehicles"] == 2
+    assert metrics["plate_reads"] == 1
+    assert metrics["plate_read_coverage"] == 0.5
 
 
 def test_matcher_maximizes_matches_within_time_tolerance():
@@ -45,3 +47,12 @@ def test_empty_inputs_produce_undefined_rates():
     assert metrics["count_f1"] is None
     assert metrics["class_accuracy"] is None
     assert metrics["plate_exact_match_rate"] is None
+
+
+def test_plate_comparison_supports_unicode_plate_characters():
+    metrics = evaluate(
+        [row("car", "京-AB123", 1.0)],
+        [row("car", "京AB123", 1.0)],
+    )
+
+    assert metrics["plate_exact_match_rate"] == 1.0

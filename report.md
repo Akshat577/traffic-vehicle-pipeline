@@ -1,16 +1,26 @@
 # 1. Summary
 
-- Built a video pipeline that tracks cars, motorcycles, buses, and trucks, and votes plate OCR across frames.
-- Writes one `results.csv` row per tracker ID, with class, plate text (or blank), and first-seen seconds.
-- **Headline real-video accuracy: not measured**; no labeled traffic video has been run in this implementation.
-- Eight focused unit tests cover aggregation, association, CSV output, and evaluation behavior.
+- Built a pipeline that tracks cars, motorcycles, buses, and trucks and writes one `results.csv` row per vehicle.
+- On the 300-frame LMV-LP sample sequence: count precision 0.514, recall 1.000, F1 0.679.
+- Plate exact match was 0/30; OCR returned nonempty text for 13/30 matched labeled plates.
+- Results are narrow: one car-only sample sequence reconstructed at an assumed 30 FPS.
 
 # 2. Data
 
-No traffic footage or plate images were used for evaluation or committed. The
-evaluation harness is ready for an authorized, manually labeled video; until
-one is available, this report makes no vehicle-count, class, or OCR accuracy
-claim.
+Used the `LMV-LP-Sample.zip` sample linked from the
+[upstream LSV-LP repository](https://github.com/shawnluxc/LSV-LP) and its
+[sample download](https://drive.google.com/file/d/1udqRddpJZMpTdHHQdwZRll6vaYALUiql/view).
+The upstream README states the dataset is for academic research only and not
+commercial use; it does not provide a standard permissive data license. This
+was a noncommercial evaluation. The dataset is not redistributed here.
+
+Only `static2move/336` was used: 300 ordered JPEG frames with per-frame vehicle
+IDs, car boxes, plate polygons, and plate strings. The original source video
+and timestamps were not in the sample. The evaluation script rebuilt a
+temporary MP4 at an assumed 30 FPS and aggregated labels by vehicle ID; all
+38 annotated vehicles in this sequence are cars. The frames, labels, temporary
+video, and prediction CSV stayed outside GitHub and were not retained in the
+repository. No readable plate text or plate image is included in this report.
 
 At inference, the pipeline uses public pretrained models:
 
@@ -27,7 +37,10 @@ At inference, the pipeline uses public pretrained models:
   redistributed here; check the upstream model-card terms before redistributing
   or deploying the downloaded weights.
 
-There was no additional data preparation or annotation in this implementation.
+For the dataset benchmark, non-alphanumeric characters were removed while
+preserving Unicode letters/digits, and the most frequent label per track was
+used as ground truth. Eight vehicles had no usable plate string after
+normalization.
 
 # 3. Approach
 
@@ -39,53 +52,65 @@ its center; normalized OCR strings are accumulated and the highest
 confidence-sum vote is written. The output is sorted by first-seen time and
 written atomically to `results.csv`.
 
-The separate evaluation script matches predicted and labeled rows by
-first-seen time within a configurable tolerance and reports count
-precision/recall/F1, class accuracy, and exact plate match rate.
+The benchmark script reconstructs the labeled frame sequence as a temporary
+video, runs the same pipeline as a user-supplied video, and compares output
+rows to one label row per dataset vehicle ID. Evaluation matches events by
+first-seen time within a configurable tolerance, then reports count
+precision/recall/F1, class accuracy, plate read coverage, and exact plate
+match rate. The default matcher is order-preserving; it does not use plate
+text to match.
 
 # 4. Results
 
 | What you measured | Result | How many items | On which data |
 |---|---:|---:|---|
-| Focused unit tests | 8/8 passed | 8 tests | Synthetic fixtures |
-| Evaluator sanity check | Count F1 1.00; class accuracy 1.00; plate exact-match 0.50 | 2 vehicles; 2 reference plate strings | Synthetic CSV fixtures, not model output |
-| Vehicle count precision / recall / F1 | Not measured | 0 labeled vehicles | No traffic video run |
-| Vehicle class accuracy | Not measured | 0 matched vehicles | No traffic video run |
-| Plate exact-match rate | Not measured | 0 labeled plates | No traffic video run |
+| Vehicle count precision / recall / F1 | 0.514 / 1.000 / 0.679 | 74 predicted tracks; 38 labeled vehicles; 38 matches | LMV-LP sample, `static2move/336` |
+| Vehicle class accuracy | 0.868 (33/38) | 38 time-matched vehicles | Same sequence; all reference labels are car |
+| Plate read coverage | 0.433 (13/30) | 30 matched vehicles with usable plate labels | Same sequence |
+| Plate exact-match rate | 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence |
+| Focused unit tests | 11/11 passed | 11 tests | Synthetic fixtures |
 
-The evaluator sanity check verifies CSV matching and metric calculations; the
-synthetic strings are not real plates. Tests and that fixture run verify
-implementation behavior, not model accuracy or end-to-end video runtime. No
-real-video accuracy numbers are available yet.
+Count metrics use an order-preserving timestamp match with a 0.5-second
+tolerance. The 30-plate denominator excludes eight tracks with no usable
+normalized reference text. The synthetic evaluator fixtures are also runnable
+as documented in `setup.md`; their metrics are a harness check, not model
+performance. The benchmark ran on Python 3.12.9, PyTorch 2.7.0, Ultralytics
+8.4.240, and FastALPR 0.4.0 on Apple MPS/CoreML; other runtimes may vary.
 
 # 5. Where it fails
 
-No real-video examples have been evaluated, so observed failure cases are not
-available yet. Expected failure modes are:
+On this sample, the pipeline produced 74 tracks for 38 labeled vehicles,
+indicating substantial over-counting or ID fragmentation. Despite matching
+all 38 labeled events by time, 5/38 matched rows had a non-car class. Plate
+OCR was the clearest failure: it read nonempty text for 13 of 30 usable plate
+labels, but none matched exactly. Most frame-level plate annotations in this
+sequence contain non-ASCII characters; limited script coverage and small,
+blurred or oblique plates are plausible causes, but the evaluation did not
+isolate them experimentally.
 
 - ByteTrack can lose IDs during occlusion, crowded traffic, abrupt camera
   motion, or long gaps; a lost-and-reacquired vehicle can become two rows.
-- COCO classes and viewpoints may not match the target camera or local vehicle
-  taxonomy; small, distant, or partially hidden vehicles can be missed or
-  misclassified.
+- This sample labels cars only; it cannot establish accuracy for motorcycles,
+  buses, or trucks. Time-only matching can also pair nearby events incorrectly.
 - Plate OCR degrades with motion blur, glare, small plates, oblique views,
   occlusion, and plate layouts or scripts unlike the pretrained model's data.
 - Timestamp-only evaluation can pair the wrong vehicles when multiple lanes
   have nearly simultaneous entries; it preserves order but has no lane or
-  identity labels.
+  identity labels. Synthetic 30 FPS also means reported times are not source
+  timestamps.
 
 # 6. What you cut or did not finish, and why
 
-- No licensed labeled traffic clip was selected or annotated, so no honest
-  empirical accuracy claim or failure-example gallery is included.
-- No local-country plate fine-tuning, plate-format validation, line-crossing
-  counting, or manual ID-switch correction; the baseline uses pretrained
-  weights and tracker IDs to keep this first implementation small.
+- No evaluation across all sample sequences, independent locations, or
+  non-car classes; the downloadable sample is large and this first pass uses
+  one sequence.
+- No local plate fine-tuning, plate-format validation, line-crossing counting,
+  or manual ID-switch correction; the baseline uses pretrained weights and
+  tracker IDs.
 - No annotated-video export or web UI; the requested deliverable is the CSV.
 
 # 7. How to reproduce your results (point to your setup.md)
 
-Follow [setup.md](setup.md) to install and run in a fresh Google Colab session.
-The eight test results can be reproduced with `python -m pytest -q`. Real-video
-metrics require an authorized video plus a manually labeled CSV and are
-reproduced with the evaluation command in `setup.md`.
+Follow [setup.md](setup.md) to run on a new video, or download the upstream
+research-only sample and run `python -m pipeline.benchmark` for the table
+metrics. Unit tests are reproduced with `python -m pytest -q`.

@@ -80,7 +80,7 @@ Run tests:
 python -m pytest -q
 ```
 
-To reproduce evaluation metrics, prepare a UTF-8 CSV with the exact output
+To evaluate a new labeled video, prepare a UTF-8 CSV with the exact output
 columns and one manually labeled row per vehicle, then run:
 
 ```bash
@@ -90,8 +90,8 @@ python -m pipeline.evaluate \
   --time-tolerance 1.0
 ```
 
-Reproduce the synthetic evaluator sanity-check metrics in `report.md` (not
-real-video model accuracy) with:
+The report's synthetic evaluator sanity check (not model accuracy) is
+reproducible with:
 
 ```bash
 python -m pipeline.evaluate \
@@ -99,6 +99,44 @@ python -m pipeline.evaluate \
   --ground-truth tests/fixtures/ground_truth_synthetic.csv \
   --time-tolerance 0.5
 ```
+
+### Reproduce the LMV-LP sample benchmark
+
+The upstream sample is about 369 MB. Its dataset page says it is for academic
+research only and not commercial use; review those terms before downloading.
+The images/labels and outputs contain readable plate information. Keep them
+local, do not commit them, and do not upload benchmark CSVs.
+
+In Colab, download and extract only the sequence used in the report:
+
+```python
+!python -m pip install gdown
+!gdown "https://drive.google.com/uc?id=1udqRddpJZMpTdHHQdwZRll6vaYALUiql" \
+  -O /content/LMV-LP-Sample.zip
+!unzip -q /content/LMV-LP-Sample.zip \
+  "LMV-LP-Sample/videos/static2move/336/*" \
+  "LMV-LP-Sample/jsons/static2move/336/*" \
+  -d /content/lmv-lp
+```
+
+Then run the benchmark from the repository root:
+
+```bash
+python -m pipeline.benchmark \
+  --dataset-root /content/lmv-lp/LMV-LP-Sample \
+  --sequence static2move/336 \
+  --fps 30 \
+  --plate-stride 5 \
+  --time-tolerance 0.5
+```
+
+The published sample contains ordered JPEG frames and per-frame JSON labels,
+not the original video. The benchmark reconstructs a temporary MP4 at the
+specified synthetic FPS, derives one ground-truth row per annotated car ID,
+runs inference, prints aggregate metrics only, and deletes its temporary
+video/CSV. `first_seen_seconds` therefore follows the assumed 30 FPS cadence,
+not verified source timestamps. To evaluate another included sequence, change
+`--sequence` to `move2move/137` or `move2static/168`.
 
 Vehicles are matched by first-seen time (within the tolerance), without using
 class or plate text to make the match. The matcher preserves timestamp order;

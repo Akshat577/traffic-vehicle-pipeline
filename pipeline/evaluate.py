@@ -5,11 +5,11 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import re
+import math
 from pathlib import Path
 from typing import Any
 
-from pipeline.core import VEHICLE_CLASSES
+from pipeline.core import VEHICLE_CLASSES, normalize_plate_text
 
 REQUIRED_COLUMNS = ("vehicle_class", "plate_text", "first_seen_seconds")
 
@@ -101,17 +101,13 @@ def match_by_time(
     return matched
 
 
-def normalize_plate(text: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", text.upper())
-
-
 def evaluate(
     predictions: list[dict[str, Any]],
     truth: list[dict[str, Any]],
     tolerance_seconds: float = 1.0,
 ) -> dict[str, Any]:
-    if tolerance_seconds < 0:
-        raise ValueError("tolerance_seconds cannot be negative")
+    if not math.isfinite(tolerance_seconds) or tolerance_seconds < 0:
+        raise ValueError("tolerance_seconds must be finite and non-negative")
     matched = match_by_time(predictions, truth, tolerance_seconds)
     true_positives = len(matched)
     precision = true_positives / len(predictions) if predictions else None
@@ -129,11 +125,16 @@ def evaluate(
     plate_pairs = [
         (predictions[pred_index], truth[truth_index])
         for pred_index, truth_index in matched
-        if normalize_plate(truth[truth_index]["plate_text"])
+        if truth[truth_index]["plate_text"].strip()
     ]
+    plate_reads = sum(
+        bool(normalize_plate_text(prediction["plate_text"]))
+        for prediction, _ in plate_pairs
+    )
     plate_correct = sum(
-        normalize_plate(prediction["plate_text"])
-        == normalize_plate(reference["plate_text"])
+        bool(normalize_plate_text(reference["plate_text"]))
+        and normalize_plate_text(prediction["plate_text"])
+        == normalize_plate_text(reference["plate_text"])
         for prediction, reference in plate_pairs
     )
     return {
@@ -148,6 +149,8 @@ def evaluate(
             plate_correct / len(plate_pairs) if plate_pairs else None
         ),
         "plate_evaluated_vehicles": len(plate_pairs),
+        "plate_reads": plate_reads,
+        "plate_read_coverage": plate_reads / len(plate_pairs) if plate_pairs else None,
         "time_tolerance_seconds": tolerance_seconds,
     }
 

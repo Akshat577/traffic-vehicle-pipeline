@@ -5,10 +5,10 @@ tracked vehicle: its COCO vehicle class, the best plate OCR text (or blank),
 and the first-seen timestamp. It uses YOLO11n + ByteTrack for detection/tracking
 and FastALPR for plate detection and OCR.
 
-**Status:** the implementation and synthetic/unit-test evaluation harness are
-in place. No labeled traffic video has been evaluated yet, so real-world
-accuracy is not claimed. See [report.md](report.md) for the current results and
-limitations.
+**Status:** the pipeline has been run on one 300-frame sequence from the
+research-only LMV-LP sample. Count/class/plate metrics and their scope are in
+[report.md](report.md); this is a narrow, car-only sample, not a broad
+real-world accuracy claim.
 
 ## Quick start
 
@@ -39,8 +39,17 @@ python -m pipeline.evaluate \
   --time-tolerance 1.0
 ```
 
-The synthetic evaluator check shown in the report is reproducible with the
-fixture CSVs under `tests/fixtures/`; it is a harness check, not model accuracy.
+The evaluation script can also run the included synthetic evaluator check:
+
+```bash
+python -m pipeline.evaluate \
+  --predictions tests/fixtures/predictions_synthetic.csv \
+  --ground-truth tests/fixtures/ground_truth_synthetic.csv \
+  --time-tolerance 0.5
+```
+
+For the reported LMV-LP benchmark, follow the optional dataset steps in
+[setup.md](setup.md). The dataset is not included in the repository.
 
 Matching is order-preserving and based on first-seen timestamps; see
 [setup.md](setup.md) for metric definitions and caveats.
