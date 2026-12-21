@@ -8,6 +8,7 @@ from pipeline.recognizers import (
     HyperLPRReader,
     PlateRead,
     create_plate_reader,
+    select_onnx_providers,
 )
 
 
@@ -26,6 +27,19 @@ def test_fastalpr_adapter_converts_box_and_token_confidence():
     assert reader.predict(object()) == [
         PlateRead(Box(1, 2, 30, 12), "AB123", 0.9)
     ]
+
+
+def test_select_onnx_providers_prefers_cuda_and_avoids_coreml():
+    assert select_onnx_providers(
+        ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    ) == (["CUDAExecutionProvider", "CPUExecutionProvider"], "cuda")
+    assert select_onnx_providers(
+        ["CoreMLExecutionProvider", "CPUExecutionProvider"]
+    ) == (["CPUExecutionProvider"], "cpu")
+    assert select_onnx_providers(["CPUExecutionProvider"]) == (
+        ["CPUExecutionProvider"],
+        "cpu",
+    )
 
 
 def test_hyperlpr_adapter_converts_four_item_result():

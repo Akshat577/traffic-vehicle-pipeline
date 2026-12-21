@@ -13,7 +13,18 @@ from typing import Any
 
 from pipeline.core import normalize_plate_text
 from pipeline.evaluate import evaluate, read_rows
-from pipeline.run import process_video
+from pipeline.recognizers import (
+    DEFAULT_PLATE_DETECTOR_MODEL,
+    DEFAULT_PLATE_OCR_MODEL,
+)
+from pipeline.run import (
+    DEFAULT_DETECTOR_MODEL,
+    DEFAULT_IMGSZ,
+    DEFAULT_MIN_PLATE_CHARS,
+    DEFAULT_MIN_PLATE_CONF,
+    DEFAULT_PLATE_VOTING,
+    process_video,
+)
 
 
 def _frame_number(path: Path) -> int:
@@ -120,6 +131,13 @@ def run_benchmark(
     plate_engine: str = "hyperlpr3",
     min_track_seconds: float = 1 / 3,
     plate_input: str = "vehicle-crops",
+    detector_model: str = DEFAULT_DETECTOR_MODEL,
+    imgsz: int = DEFAULT_IMGSZ,
+    plate_detector_model: str = DEFAULT_PLATE_DETECTOR_MODEL,
+    ocr_model: str = DEFAULT_PLATE_OCR_MODEL,
+    min_plate_conf: float = DEFAULT_MIN_PLATE_CONF,
+    min_plate_chars: int = DEFAULT_MIN_PLATE_CHARS,
+    plate_voting: str = DEFAULT_PLATE_VOTING,
 ) -> dict[str, Any]:
     sequence_parts = Path(sequence).parts
     if len(sequence_parts) != 2 or any(part in {".", ".."} for part in sequence_parts):
@@ -144,6 +162,13 @@ def run_benchmark(
             plate_engine=plate_engine,
             min_track_seconds=min_track_seconds,
             plate_input=plate_input,
+            detector_model=detector_model,
+            imgsz=imgsz,
+            plate_detector_model=plate_detector_model,
+            ocr_model=ocr_model,
+            min_plate_conf=min_plate_conf,
+            min_plate_chars=min_plate_chars,
+            plate_voting=plate_voting,
         )
         predictions = read_rows(predictions_path)
     metrics = evaluate(predictions, truth, tolerance_seconds=tolerance_seconds)
@@ -154,8 +179,13 @@ def run_benchmark(
             "frames": frame_count,
             "playback_fps_assumption": fps,
             "plate_engine": plate_engine,
+            "detector_model": detector_model,
+            "imgsz": imgsz,
             "min_track_seconds": min_track_seconds,
             "plate_input": plate_input,
+            "min_plate_conf": min_plate_conf,
+            "min_plate_chars": min_plate_chars,
+            "plate_voting": plate_voting,
         }
     )
     return metrics
@@ -180,9 +210,20 @@ def main() -> None:
         default=30.0,
         help="Synthetic playback FPS; the sample provides frames, not source video",
     )
+    parser.add_argument("--detector-model", default=DEFAULT_DETECTOR_MODEL)
+    parser.add_argument("--imgsz", type=int, default=DEFAULT_IMGSZ)
     parser.add_argument("--plate-stride", type=int, default=5)
     parser.add_argument("--time-tolerance", type=float, default=1.0)
     parser.add_argument("--min-track-seconds", type=float, default=1 / 3)
+    parser.add_argument("--plate-detector-model", default=DEFAULT_PLATE_DETECTOR_MODEL)
+    parser.add_argument("--ocr-model", default=DEFAULT_PLATE_OCR_MODEL)
+    parser.add_argument("--min-plate-conf", type=float, default=DEFAULT_MIN_PLATE_CONF)
+    parser.add_argument("--min-plate-chars", type=int, default=DEFAULT_MIN_PLATE_CHARS)
+    parser.add_argument(
+        "--plate-voting",
+        choices=("consensus", "exact"),
+        default=DEFAULT_PLATE_VOTING,
+    )
     parser.add_argument(
         "--plate-input",
         choices=("vehicle-crops", "full-frame"),
@@ -204,6 +245,13 @@ def main() -> None:
         plate_engine=args.plate_engine,
         min_track_seconds=args.min_track_seconds,
         plate_input=args.plate_input,
+        detector_model=args.detector_model,
+        imgsz=args.imgsz,
+        plate_detector_model=args.plate_detector_model,
+        ocr_model=args.ocr_model,
+        min_plate_conf=args.min_plate_conf,
+        min_plate_chars=args.min_plate_chars,
+        plate_voting=args.plate_voting,
     )
     print(json.dumps(metrics, indent=2))
 

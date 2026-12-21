@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from pipeline.core import VEHICLE_CLASSES, normalize_plate_text
+from pipeline.core import VEHICLE_CLASSES, edit_distance, normalize_plate_text
 
 REQUIRED_COLUMNS = ("vehicle_class", "plate_text", "first_seen_seconds")
 
@@ -122,21 +122,37 @@ def evaluate(
         == truth[truth_index]["vehicle_class"]
         for pred_index, truth_index in matched
     )
+    per_class: dict[str, dict[str, int | float | None]] = {}
+    for cls_name in sorted(VEHICLE_CLASSES):
+        gt_count = sum(item["vehicle_class"] == cls_name for item in truth)
+        pred_count = sum(item["vehicle_class"] == cls_name for item in predictions)
+        cls_matched = sum(
+            truth[t]["vehicle_class"] == cls_name
+            and predictions[p]["vehicle_class"] == cls_name
+            for p, t in matched
+        )
+        per_class[cls_name] = {
+            "ground_truth": gt_count,
+            "predicted": pred_count,
+            "matched_correct": cls_matched,
+            "class_recall": cls_matched / gt_count if gt_count else None,
+        }
+
     plate_pairs = [
-        (predictions[pred_index], truth[truth_index])
+        (
+            normalize_plate_text(predictions[pred_index]["plate_text"]),
+            normalize_plate_text(truth[truth_index]["plate_text"]),
+        )
         for pred_index, truth_index in matched
-        if truth[truth_index]["plate_text"].strip()
+        if normalize_plate_text(truth[truth_index]["plate_text"])
     ]
-    plate_reads = sum(
-        bool(normalize_plate_text(prediction["plate_text"]))
-        for prediction, _ in plate_pairs
-    )
-    plate_correct = sum(
-        bool(normalize_plate_text(reference["plate_text"]))
-        and normalize_plate_text(prediction["plate_text"])
-        == normalize_plate_text(reference["plate_text"])
-        for prediction, reference in plate_pairs
-    )
+    read_pairs = [(pred, ref) for pred, ref in plate_pairs if pred]
+    plate_correct = sum(pred == ref for pred, ref in plate_pairs)
+    total_chars = sum(len(ref) for _, ref in plate_pairs)
+    total_edits = sum(edit_distance(pred, ref) for pred, ref in plate_pairs)
+    read_chars = sum(len(ref) for _, ref in read_pairs)
+    read_edits = sum(edit_distance(pred, ref) for pred, ref in read_pairs)
+
     return {
         "predicted_vehicles": len(predictions),
         "ground_truth_vehicles": len(truth),
@@ -145,12 +161,18 @@ def evaluate(
         "count_recall": recall,
         "count_f1": f1,
         "class_accuracy": class_correct / true_positives if true_positives else None,
+        "per_class": per_class,
         "plate_exact_match_rate": (
             plate_correct / len(plate_pairs) if plate_pairs else None
         ),
+        "plate_exact_match_given_read": (
+            plate_correct / len(read_pairs) if read_pairs else None
+        ),
         "plate_evaluated_vehicles": len(plate_pairs),
-        "plate_reads": plate_reads,
-        "plate_read_coverage": plate_reads / len(plate_pairs) if plate_pairs else None,
+        "plate_reads": len(read_pairs),
+        "plate_read_coverage": len(read_pairs) / len(plate_pairs) if plate_pairs else None,
+        "plate_cer": total_edits / total_chars if total_chars else None,
+        "plate_cer_given_read": read_edits / read_chars if read_chars else None,
         "time_tolerance_seconds": tolerance_seconds,
     }
 

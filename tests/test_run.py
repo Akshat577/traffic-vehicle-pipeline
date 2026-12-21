@@ -46,6 +46,27 @@ def test_vehicle_crop_plate_boxes_are_translated_to_frame_coordinates():
     assert readings == [PlateRead(Box(10, 30, 30, 40), "AB123", 0.9)]
 
 
+def test_vehicle_crop_skips_tiny_boxes():
+    frame = FakeFrame()
+    called = []
+    reader = SimpleNamespace(
+        predict=lambda crop: called.append(crop) or []
+    )
+
+    readings = run.read_plate_detections_with_tracks(
+        frame,
+        [(1, Box(0, 0, 30, 20)), (2, Box(10, 10, 90, 70))],
+        reader,
+        "vehicle-crops",
+        min_crop_width=64,
+        min_crop_height=48,
+    )
+
+    assert len(called) == 1
+    assert frame.crop == (slice(10, 70), slice(10, 90))
+    assert readings == []
+
+
 def test_full_frame_plate_input_calls_reader_once_without_cropping():
     frame = object()
     expected = [PlateRead(Box(1, 2, 3, 4), "AB123", 0.8)]
@@ -105,7 +126,7 @@ def test_process_video_writes_tracked_vehicle_row(tmp_path, monkeypatch):
     monkeypatch.setattr(
         run,
         "create_plate_reader",
-        lambda engine: SimpleNamespace(predict=lambda frame: []),
+        lambda engine, **kwargs: SimpleNamespace(predict=lambda frame: []),
     )
 
     video_path = tmp_path / "input.mp4"
