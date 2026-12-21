@@ -1,34 +1,33 @@
 # Traffic vehicle and number-plate pipeline
 
 This project reads a traffic video and writes `results.csv`, with one row per
-tracked vehicle: its COCO vehicle class, the best plate OCR text (or blank),
-and the first-seen timestamp. It uses YOLO11n + ByteTrack for detection/tracking
-and FastALPR for plate detection and OCR by default. HyperLPR3 can be selected
-for Chinese plates.
+tracked vehicle: its vehicle class (`car`, `motorcycle`, `bus`, `truck`), the
+aggregated plate OCR text (or blank), and its first-seen timestamp in seconds.
 
-**Status:** the pipeline has been quantitatively evaluated on one 300-frame,
-car-only sequence from the research-only LMV-LP sample and run qualitatively
-on a separate Indian traffic clip without ground-truth labels. Results and
-limitations are in [report.md](report.md); these are narrow tests, not broad
-real-world accuracy claims.
+By default, it uses **YOLO11s at `imgsz=960` + ByteTrack** for vehicle
+detection/tracking and **FastALPR (`yolo-v9-t-384-license-plate-end2end` +
+`cct-s-v2-global-model`)** for plate detection and OCR on filtered vehicle
+crops, with confidence-weighted **character-level consensus voting** across
+frames. An optional `hyperlpr3` backend can be installed for Chinese plates.
+
+**Status:** quantitatively evaluated on (1) `openalpr/benchmarks` end-to-end
+Latin-script plate images (444 images across US, EU, and Brazil: **92.6%** exact
+match, **93.2%** exact match given a read, **0.017** CER), and (2) one
+300-frame, car-only sequence from the research-only LMV-LP sample (count F1
+**0.850**, class accuracy **0.912**). It was also stress-tested and profiled
+on a 58.83-second, 2560x1440 fixed-camera Indian traffic clip without manual
+labels. See [report.md](report.md) for all numbers, ablations, and failure modes.
 
 ## Quick start
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pipeline.run --video /path/to/traffic.mp4
+python -m pipeline.run --video /path/to/traffic.mp4 --output results.csv
 ```
 
 By default, the command writes `results.csv` to the current working directory.
-See [setup.md](setup.md) for Google Colab instructions, options, evaluation,
-and data-handling notes.
-
-Select the Chinese-plate OCR backend with `--plate-engine hyperlpr3`; the
-default `fastalpr` backend is intended for general Latin-script plates.
-By default, tracks shorter than one third of a second are filtered to reduce
-fragmentation noise; adjust this with `--min-track-seconds`.
-Plate recognition runs on detected vehicle crops by default. Use
-`--plate-input full-frame` to compare with whole-frame inference.
+See [setup.md](setup.md) for Google Colab (free T4) instructions, all CLI flags,
+optional `hyperlpr3` setup, evaluation commands, and privacy notes.
 
 Run the unit tests with:
 
@@ -38,34 +37,31 @@ python -m pytest -q
 
 ## Evaluation
 
-Create a manually labeled CSV using the same three columns as the output and
-compare it with a pipeline output:
+1. **Synthetic evaluator sanity check** (included fixtures):
 
-```bash
-python -m pipeline.evaluate \
-  --predictions results.csv \
-  --ground-truth labels.csv \
-  --time-tolerance 1.0
-```
+   ```bash
+   python -m pipeline.evaluate \
+     --predictions tests/fixtures/predictions_synthetic.csv \
+     --ground-truth tests/fixtures/ground_truth_synthetic.csv \
+     --time-tolerance 0.5
+   ```
 
-The evaluation script can also run the included synthetic evaluator check:
+2. **Real Latin-script plate benchmark** (`openalpr/benchmarks`, 444 US/EU/BR images):
 
-```bash
-python -m pipeline.evaluate \
-  --predictions tests/fixtures/predictions_synthetic.csv \
-  --ground-truth tests/fixtures/ground_truth_synthetic.csv \
-  --time-tolerance 0.5
-```
+   ```bash
+   git clone --depth 1 https://github.com/openalpr/benchmarks.git /tmp/openalpr_benchmarks
+   python -m pipeline.eval_plates --dataset-root /tmp/openalpr_benchmarks
+   ```
 
-For the reported LMV-LP benchmark, follow the optional dataset steps in
-[setup.md](setup.md). The dataset is not included in the repository.
+3. **Any manually labeled video**: create a UTF-8 CSV with the same three
+   columns (`vehicle_class`, `plate_text`, `first_seen_seconds`) and run
+   `python -m pipeline.evaluate --predictions results.csv --ground-truth labels.csv`.
 
-Matching is order-preserving and based on first-seen timestamps; see
-[setup.md](setup.md) for metric definitions and caveats.
+4. **LMV-LP sample sequence benchmark**: see optional steps in [setup.md](setup.md).
 
 ## License
 
-Project code is licensed under AGPL-3.0-only. The runtime downloads pretrained
-weights from their upstream projects; see the data and model sources in
-[report.md](report.md). No model weights, input video, or plate images are
-committed here.
+Project code is licensed under AGPL-3.0-only. Pretrained weights are downloaded
+at runtime from their upstream projects; see [report.md](report.md) for sources
+and licenses. No model weights, raw video, or unblurred plate images are
+committed to this repository.

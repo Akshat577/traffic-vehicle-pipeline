@@ -1,157 +1,92 @@
 # 1. Summary
 
-- Built a pipeline that tracks cars, motorcycles, buses, and trucks and writes one `results.csv` row per vehicle.
-- With a one-third-second track filter: count precision 0.810, recall 0.895, F1 0.850; class accuracy 0.912.
-- On the same sample without filtering, count F1 was 0.679. On a separate Indian clip, crop inference produced 145 nonempty plate reads versus one with full-frame input (not accuracy).
-- Results are narrow: one car-only sequence reconstructed at an assumed 30 FPS; these results do not establish performance on other classes or locations.
+- Built a traffic video pipeline (`YOLO11s@960 + ByteTrack` + `FastALPR` with `cct-s-v2-global-model` OCR and character-consensus voting) that writes one `results.csv` row per tracked vehicle (`car`, `motorcycle`, `bus`, `truck`).
+- On `openalpr/benchmarks` (444 real US/EU/Brazil images), plate exact-match rose from **0.894** to **0.926** (**0.932** given a read; **0.991** on Brazil), cutting character error rate (CER) from **0.025** to **0.017** (**0.012** given a read).
+- On the LMV-LP `static2move/336` video sequence (38 cars, 300 frames at assumed 30 FPS), a 1/3-second track filter lifted vehicle count F1 from **0.679** to **0.850** (precision **0.810**, recall **0.895**, class accuracy **0.912**).
+- On an unlabeled 58.83 s fixed-camera Indian clip (2560x1440), upgrading from `yolo11n@640` to `yolo11s@960` raised motorcycle tracks from **1 to 26** and truck tracks from **29 to 73**; crop filtering, `plate_stride=10`, and per-track early stopping raised throughput from **1.8 to 8.7 FPS** (202.2 s on Apple MPS + CPU ONNX).
+- 28/28 unit tests pass; key remaining gaps are unlabeled Indian multi-class/plate accuracy, fresh Colab T4 verification, and non-COCO auto-rickshaws.
 
 # 2. Data
 
-Used the `LMV-LP-Sample.zip` sample linked from the
-[upstream LSV-LP repository](https://github.com/shawnluxc/LSV-LP) and its
-[sample download](https://drive.google.com/file/d/1udqRddpJZMpTdHHQdwZRll6vaYALUiql/view).
-The upstream README states the dataset is for academic research only and not
-commercial use; it does not provide a standard permissive data license. This
-was a noncommercial evaluation. The dataset is not redistributed here.
+Three public sources were used (none of the raw videos, images, or OCR outputs are committed to GitHub; only heavily pixelated/blurred stills appear in `report_images/`):
 
-Only `static2move/336` was used: 300 ordered JPEG frames with per-frame vehicle
-IDs, car boxes, plate polygons, and plate strings. The original source video
-and timestamps were not in the sample. The evaluation script rebuilt a
-temporary MP4 at an assumed 30 FPS and aggregated labels by vehicle ID; all
-38 annotated vehicles in this sequence are cars. The frames, labels, temporary
-video, and prediction CSV stayed outside GitHub and were not retained in the
-repository. No readable plate text or plate image is included in this report.
+- **`openalpr/benchmarks` (`endtoend/{us,eu,br}`)** — [GitHub repository](https://github.com/openalpr/benchmarks), AGPL-3.0. 444 single-image vehicle captures with ground-truth Latin-script plate text (`us`: 222, `eu`: 108, `br`: 114). Plates are alphanumeric, 5–8 chars. **How it differs from target video:** static single images (closer framing, no tracking, no vehicle class labels), used specifically to measure end-to-end plate detection + OCR accuracy and calibrate confidence filtering.
+- **`LMV-LP-Sample` (`static2move/336`)** — linked from [LSV-LP](https://github.com/shawnluxc/LSV-LP) ([download](https://drive.google.com/file/d/1udqRddpJZMpTdHHQdwZRll6vaYALUiql/view)). Upstream README restricts use to academic research (non-commercial). 300 ordered JPEG frames with per-frame car IDs and plate labels (38 cars; 30–28 usable non-empty plate labels after normalization depending on matched tracks). Because source video/timestamps are absent, the benchmark reconstructs a temporary MP4 at an assumed 30 FPS and deletes it after evaluation. **How it differs from target video:** car-only, Chinese-script plates, reconstructed FPS.
+- **Indian fixed-camera traffic clip** — [“Bustling Urban Traffic on a Sunny Day”](https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/) by aksinfo7 universe on Pexels ([Pexels License](https://www.pexels.com/license/)). 58.83 s, 2560x1440, 30 FPS (1,765 frames). Closest match to a fixed elevated roadside camera with dense mixed traffic (cars, motorcycles/scooters, buses, trucks, and auto-rickshaws), shadows, and two-way flow. Used as a qualitative stress test and profiling run; no manual labels were created, so output counts are **not** accuracy scores.
 
-At inference, the pipeline uses public pretrained models:
+Pretrained runtime weights (downloaded automatically, not redistributed):
 
-- Ultralytics YOLO11n, pretrained on COCO, downloaded by the `ultralytics`
-  package as `yolo11n.pt`. Ultralytics code and weights are offered under
-  AGPL-3.0; COCO annotations are CC BY 4.0. Sources:
-  [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics),
-  [COCO dataset](https://cocodataset.org/#termsofuse).
-- FastALPR's default plate detector and OCR model are downloaded at runtime
-  through [FastALPR](https://github.com/ankandrew/fast-alpr), which uses
-  [open-image-models](https://github.com/ankandrew/open-image-models) for plate
-  detection and [fast-plate-ocr](https://github.com/ankandrew/fast-plate-ocr)
-  for OCR. These software projects are MIT-licensed. Model files are not
-  redistributed here; check the upstream model-card terms before redistributing
-  or deploying the downloaded weights.
-- HyperLPR3 is an optional Chinese-plate recognizer from
-  [its upstream repository](https://github.com/szad670401/HyperLPR), whose
-  package metadata states Apache License 2.0. The benchmark uses it because the
-  sample is Chinese; FastALPR remains the default for general Latin-script
-  traffic. Check upstream for terms on downloaded model artifacts.
-
-For a qualitative stress run, I also used the 58.83-second, 2560x1440
-[“Bustling Urban Traffic on a Sunny Day” Pexels clip](https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/)
-by aksinfo7 universe. Its page describes a wide shot of traffic in India; it
-is available under the [Pexels License](https://www.pexels.com/license/), which
-allows free use and adaptation subject to its restrictions. Four report stills
-are included with plate areas blurred. The clip and any OCR output were not
-committed.
-
-For the dataset benchmark, non-alphanumeric characters were removed while
-preserving Unicode letters/digits, and the most frequent label per track was
-used as ground truth. Eight vehicles had no usable plate string after
-normalization.
+- **Ultralytics YOLO11 (`yolo11s.pt`, baseline `yolo11n.pt`)** — AGPL-3.0 ([Ultralytics](https://github.com/ultralytics/ultralytics)), COCO labels CC BY 4.0.
+- **FastALPR** ([ankandrew/fast-alpr](https://github.com/ankandrew/fast-alpr), MIT) using `open-image-models` `yolo-v9-t-384-license-plate-end2end` and `fast-plate-ocr` `cct-s-v2-global-model` (MIT). Check upstream model-card terms before redistribution.
+- **Optional `hyperlpr3`** ([HyperLPR](https://github.com/szad670401/HyperLPR), Apache-2.0) — moved out of `requirements.txt` so it does not introduce `opencv-python`/web-package conflicts in Colab; used only for the Chinese LMV-LP benchmark.
 
 # 3. Approach
 
-YOLO11n detects COCO vehicle classes on each frame; ByteTrack supplies temporary
-track IDs. Observations sharing an ID are collapsed to one row, with the most
-frequent class and earliest timestamp. Tracks with fewer than 10 observed
-frames at 30 FPS are discarded by default; `--min-track-seconds` scales the
-threshold with the input video FPS. FastALPR runs on each vehicle crop every
-fifth frame by default; HyperLPR3 can be selected for Chinese plates. Crop
-detections are translated back to full-frame coordinates and assigned to the
-smallest containing vehicle. Normalized OCR strings are accumulated and the
-highest confidence-sum vote is written. The output is sorted by first-seen
-time and written atomically to `results.csv`.
-
-The benchmark script reconstructs the labeled frame sequence as a temporary
-video, runs the same pipeline as a user-supplied video, and compares output
-rows to one label row per dataset vehicle ID. Evaluation matches events by
-first-seen time within a configurable tolerance, then reports count
-precision/recall/F1, class accuracy, plate read coverage, and exact plate
-match rate. The default matcher is order-preserving; it does not use plate
-text to match.
+1. **Detection & tracking:** YOLO11s (`imgsz=960`) detects COCO classes `car`, `motorcycle`, `bus`, `truck` on every frame; ByteTrack assigns temporary track IDs (reset before each video). Each track collapses to one CSV row using majority-vote class and earliest timestamp. Tracks shorter than `1/3` s (`ceil(fps / 3)` frames) are discarded to suppress fragmentation noise.
+2. **Fast, crop-based plate recognition:** Every 10th frame (`--plate-stride 10`, 3x/s at 30 FPS), FastALPR runs only on vehicle crops at least `96x72` px whose track has fewer than `5` accepted reads (`--max-plate-reads-per-track 5`). Crop coordinates are translated back to full-frame coordinates; overlapping-crop detections prefer the smallest enclosing vehicle box and otherwise stay bound to the crop's originating track. Reads below mean confidence `0.7` or shorter than `4` characters are dropped.
+3. **Why these choices (backed by ablations below):**
+   - `yolo11s@960` over `yolo11n@640`: on Indian highway traffic, `yolo11n@640` missed almost all motorcycles (1 track in 58.83 s); `yolo11s@960` caught 26 motorcycle tracks and 73 truck tracks while cutting 20 s carriageway track churn by 12%.
+   - `yolo-v9-t-384` + `cct-s-v2-global-model` over `cct-xs-v2` and `yolo-v9-s-608`: on `openalpr/benchmarks`, upgrading OCR to `cct-s-v2` lifted exact match from 89.4% to 92.6% and cut length mismatches from 10 to 1. Unexpectedly, the larger `yolo-v9-s-608` detector scored *lower* (91.0% vs 92.1% under identical conditions) and ran 3.4x slower on CPU Indian crops, so `t-384` remained the default.
+   - Explicit ONNX provider selection (`CUDAExecutionProvider` if available, else `CPUExecutionProvider`): avoids a real `CoreMLExecutionProvider` dynamic-shape runtime error observed on zero-detection crops on macOS.
+   - Character-position consensus voting (`--plate-voting consensus`): because 29/30 emitted errors on `openalpr/benchmarks` had the exact right length (single-character substitutions), voting per character position among reads of the confidence-weighted modal length recovers plates even when every individual frame has a different single-character typo.
+4. **Evaluation harnesses:** `pipeline.evaluate` computes order-preserving timestamp-matched count P/R/F1, class accuracy, per-class recall, plate coverage, exact match (overall and given-read), and CER. `pipeline.eval_plates` evaluates the exact `FastAlprReader` adapter on `openalpr/benchmarks`. `pipeline.benchmark` evaluates LMV-LP sequences.
 
 # 4. Results
 
 | What you measured | Result | How many items | On which data |
 |---|---:|---:|---|
-| Vehicle count precision / recall / F1, no track filter | 0.514 / 1.000 / 0.679 | 74 predicted tracks; 38 labeled vehicles; 38 matches | LMV-LP sample, `static2move/336`; HyperLPR3 |
-| Vehicle count precision / recall / F1, 10-frame filter | 0.810 / 0.895 / 0.850 | 42 predicted tracks; 38 labels; 34 matches | Same sequence; minimum duration 0.333 s |
-| Vehicle class accuracy, 10-frame filter | 0.912 (31/34) | 34 time-matched vehicles | Same sequence; all reference labels are car |
-| HyperLPR3 plate read coverage / exact match, full frame | 0.571 (16/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
-| HyperLPR3 plate read coverage / exact match, vehicle crops | 0.536 (15/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
-| FastALPR baseline plate read coverage / exact match, unfiltered | 0.433 (13/30) / 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence; earlier baseline |
-| FastALPR nonempty plate rows, Pexels full-frame vs crops | 1/364 vs 145/364 | 364 predicted tracks per run | 58.83-second Pexels Indian traffic clip; labels unavailable |
-| Local run time, full-frame vs crops | 83.57 s vs 125.44 s | One 58.83-second clip | Apple MPS; not a Colab T4 measurement |
-| Focused tests | 20/20 passed | 20 tests | Synthetic fixtures and mocked adapters |
+| Plate exact match / CER (`t-384 + cct-xs-v2`, old default, unfiltered) | 0.894 / 0.025 | 444 images (443 reads) | `openalpr/benchmarks` (US/EU/BR) |
+| Plate exact match / CER (`t-384 + cct-s-v2`, new default, `conf>=0.7`) | **0.926 / 0.017** | 444 images (441 reads) | `openalpr/benchmarks` (US/EU/BR) |
+| Plate exact match / CER given a read (new default) | **0.932 / 0.012** | 441 accepted reads | `openalpr/benchmarks` (US/EU/BR) |
+| Regional plate exact match (BR / EU / US, new default) | **0.991 / 0.935 / 0.887** | 114 / 108 / 222 images | `openalpr/benchmarks` |
+| Vehicle count P / R / F1, no track filter (`yolo11n@640`) | 0.514 / 1.000 / 0.679 | 74 preds; 38 labels; 38 matches | LMV-LP `static2move/336` |
+| Vehicle count P / R / F1, 10-frame filter (`yolo11n@640`) | **0.810 / 0.895 / 0.850** | 42 preds; 38 labels; 34 matches | LMV-LP `static2move/336` |
+| Vehicle class accuracy, 10-frame filter | 0.912 (31/34) | 34 matched vehicles | LMV-LP `static2move/336` (car-only) |
+| HyperLPR3 plate coverage / exact match (full-frame vs crops) | 0.571 / 0.071 vs 0.536 / 0.071 | 28 matched cars w/ labels | LMV-LP `static2move/336` (Chinese) |
+| FastALPR baseline plate coverage / exact match (unfiltered) | 0.433 / 0.000 | 30 matched cars w/ labels | LMV-LP `static2move/336` (Chinese) |
+| Tracking-only counts (`yolo11n@640` vs `yolo11s@960`, unlabeled) | 361 (1 moto, 29 truck) vs 520 (26 moto, 73 truck) | 1,765 frames (58.83 s) | Pexels Indian clip (no GT labels) |
+| End-to-end throughput, unoptimized vs tuned defaults (Apple MPS + CPU ONNX) | 1.8 FPS vs **8.7 FPS** (202.2 s) | 1,765 frames (2560x1440) | Pexels Indian clip |
+| Unit tests (`pytest`) | **28/28 passed** | 28 tests | Synthetic fixtures & mocked adapters |
 
-Count metrics use an order-preserving timestamp match with a 0.5-second
-tolerance. The denominator for plate metrics excludes matched vehicles with
-no usable reference text. Filtering raised count F1 in this sequence but
-reduced matched-vehicle recall from 38/38 to 34/38. The initial FastALPR baseline
-had zero exact plate matches. The synthetic evaluator
-fixtures are also runnable as documented in `setup.md`; their metrics are a
-harness check, not model performance. The HyperLPR3 benchmark ran on Python
-3.12.9 and Ultralytics 8.4.240 on Apple MPS; other runtimes may vary.
-The Pexels figures are inference-output counts only: the clip has no labels,
-so 145 reads must not be interpreted as correct plates.
+### Key ablations
+
+**Detector + OCR ablation** on `openalpr/benchmarks` (444 images, `CoreML` enabled in initial sweep; `CPUExecutionProvider` in final eval) and 200 foreground Indian crops (`>=80x60` px from `pexels_indian.mp4` center carriageway):
+
+| Config | `openalpr` exact / CER | Indian crops: `len>=6 & conf>=0.6` | CPU time (200 crops) |
+|---|---:|---:|---:|
+| `yolo-v9-t-384 + cct-xs-v2` (old) | 0.887 / 0.026 | 1 | 4.4 s |
+| **`yolo-v9-t-384 + cct-s-v2` (new)** | **0.921 / 0.016** *(0.926 / 0.017 on CPU EP)* | **6** | **7.1 s** |
+| `yolo-v9-s-608 + cct-s-v2` | 0.910 / 0.020 | 4 | 23.9 s |
+| `yolo-v9-s-608 + mobile-vit-v2` | 0.849 / 0.037 | — | — |
+
+**Confidence-threshold sweep** (`t-384 + cct-s-v2`, `CPUExecutionProvider`, `n=444`): `min_plate_conf=0.7` kept 441/444 (99.3%) reads with zero loss in total exact matches (0.926), cut wrong reads from 32 to 30, and rejected ~84% of low-confidence outputs on distant Indian crops.
+
+**Pexels output note (unlabeled):** the tuned pipeline emitted 33 high-confidence nonempty plates (`>=0.7`, `>=4` chars) out of 520 tracks (down from 145 unfiltered raw outputs earlier). Length distribution was `{4: 12, 5: 7, 6: 1, 7: 4, 8: 6, 9: 3}`; only 9 reached 8–9 chars and 2 started with `MH`, reflecting how small/oblique most plates are in this wide elevated shot. These are output counts, **not** accuracy scores.
 
 # 5. Where it fails
 
-Without filtering, this sample produced 74 tracks for 38 labels. The one-third-
-second threshold reduced this to 42 tracks, with 34/38 reference vehicles
-matched; short true tracks may be discarded alongside fragmented false tracks.
-Plate OCR remains weak even with the Chinese-specific backend: after filtering,
-it read text for 16 of 28 matched vehicles with usable labels, but only two
-matched exactly. Vehicle crops did not improve this sample: read coverage
-fell slightly (16/28 to 15/28), while exact matches were unchanged (2/28).
-This Chinese-script sample does not establish whether crops help on Indian
-plates. Choosing a backend for the plate script alone does not solve
-recognition errors or track-level aggregation.
+1. **Visually similar Latin characters (`O`/`0`, `8`/`B`, `Q`/`D`):** across all 30 emitted errors on `openalpr/benchmarks` (`conf>=0.7`), 29 were same-length substitutions and 12 (40%) were `O↔0` confusions (`O→0`: 8, `0→O`: 4, `0→Q`: 2, `0→D`: 2, `8→B`: 2). Region-specific format rules (e.g., Indian state/district digit patterns) would resolve many of these.
+2. **Chinese-script plates with Latin-focused defaults:** FastALPR scored 0/30 exact on LMV-LP `static2move/336`; even Chinese-specialized HyperLPR3 scored only 2/28 exact because of small/motion-blurred frames and strict exact-match scoring.
+3. **Partial/short reads in wide overhead shots:** even at `conf>=0.7`, 19 of 33 emitted plates on the Pexels Indian clip were 4–5 characters long — far shorter than standard 9–10 character Indian plates — because distant or oblique plates lose characters.
+4. **Detection & class errors in mixed Indian traffic** (plate areas blurred/pixelated in all stills):
 
-The Pexels clip contains dense mixed traffic, shadows, distant vehicles, and
-partial edge views. The ID overlays below illustrate observed failure
-conditions; they are qualitative examples, not human-verified accuracy labels.
-
-| Frame | Observed condition and likely cause |
+| Frame (before / after) | Observed error and likely cause |
 |---|---|
-| ![Pexels traffic at 0 seconds, plate areas blurred](report_images/example_00s.jpg) | Overlapping foreground boxes and deep tree shadow make vehicle/plate association ambiguous. |
-| ![Pexels traffic at 20 seconds, plate areas blurred](report_images/example_20s.jpg) | Dense parallel lanes and partial occlusions increase ID switches and cross-vehicle plate association. |
-| ![Pexels traffic at 36 seconds, plate areas blurred](report_images/example_36s.jpg) | A truck enters at the right image boundary; truncation can shorten its track and clip its plate crop. |
-| ![Pexels traffic at 52 seconds, plate areas blurred](report_images/example_52s.jpg) | A small scooter is visible near the lower edge without a vehicle box; small scale and boundary position contribute to missed detections. |
+| ![Pexels 36s with yolo11n@640, plates blurred](report_images/example_36s.jpg) ![Pexels 36s with yolo11s@960, plates pixelated](report_images/after_36s.jpg) | At 36 s, `yolo11n@640` misclassified the right-edge **truck** as `bus`; `yolo11s@960` fixed it to `truck`, but auto-rickshaws remain mapped to `car` because COCO has no auto-rickshaw class. |
+| ![Pexels 52s with yolo11n@640, plates blurred](report_images/example_52s.jpg) ![Pexels 52s with yolo11s@960, plates pixelated](report_images/after_52s.jpg) | Even `yolo11s@960` misses the foreground rear-view scooter at 52 s (despite raising full-clip motorcycle tracks from 1 to 26) and falsely labels a static median digital signboard as `bus`. |
+| ![Pexels 0s with yolo11n@640, plates blurred](report_images/example_00s.jpg) | Overlapping foreground vehicles and deep tree shadow complicate vehicle/plate association. |
+| ![Pexels 20s with yolo11n@640, plates blurred](report_images/example_20s.jpg) | Dense parallel lanes and partial occlusions cause ByteTrack ID switches, counting a vehicle twice. |
 
-- ByteTrack can lose IDs during occlusion, crowded traffic, abrupt camera
-  motion, or long gaps; a lost-and-reacquired vehicle can become two rows.
-- This sample labels cars only; it cannot establish accuracy for motorcycles,
-  buses, or trucks. Time-only matching can also pair nearby events incorrectly.
-- COCO has no auto-rickshaw class. Auto-rickshaws therefore have no dedicated
-  output class and may be mapped to another vehicle category.
-- Plate OCR degrades with motion blur, glare, small plates, oblique views,
-  occlusion, and plate layouts or scripts unlike the pretrained model's data.
-- Timestamp-only evaluation can pair the wrong vehicles when multiple lanes
-  have nearly simultaneous entries; it preserves order but has no lane or
-  identity labels. Synthetic 30 FPS also means reported times are not source
-  timestamps.
+5. **Tracker & evaluator limits:** ByteTrack has no re-identification across long occlusions; timestamp-only matching in `pipeline.evaluate` can pair nearby vehicles entering in parallel lanes incorrectly.
+6. **Unexpected finding (runtime / CoreML EP):** `yolo-v9-t-384` under macOS `CoreMLExecutionProvider` silently threw errors on zero-detection crops (`runtime shape {0}`) and slightly reduced `openalpr/benchmarks` exact match (0.921 vs 0.926 on `CPUExecutionProvider`). Pinning providers explicitly fixed both reliability and accuracy.
 
 # 6. What you cut or did not finish, and why
 
-- No evaluation across all sample sequences, independent locations, or
-  non-car classes; this run covers one sequence only.
-- The Indian Pexels clip was run as a qualitative stress test but was not
-  manually labeled, so it has no accuracy score. A fresh Colab T4 run was not
-  available in this environment; the reported timing is local Apple MPS only.
-- No local plate fine-tuning, plate-format validation, line-crossing counting,
-  or manual ID-switch correction; the baseline uses pretrained weights and
-  tracker IDs.
-- No annotated-video export or web UI; the requested deliverable is the CSV.
+- **Manual ground-truth labeling of the Pexels Indian clip:** accurately transcribing ~520 tracks across two traffic directions and tiny distant plates was out of scope for the time budget; instead, quantitative plate accuracy was measured on `openalpr/benchmarks` (444 labeled images) and vehicle counting on LMV-LP (38 labeled cars).
+- **Fresh Colab T4 end-to-end execution:** no Colab runtime was accessible from this environment; throughput was profiled locally on Apple MPS + CPU ONNX (8.7 FPS on 2560x1440, well within the 20-minute budget for short videos), and `hyperlpr3` was moved out of `requirements.txt` to reduce Colab dependency risk.
+- **Country-specific plate regex/post-processing and auto-rickshaw class:** omitted to keep the pipeline general across unknown test-video regions; adding regex rules risks discarding valid foreign/vanity plates.
+- **Line-crossing virtual gate, ReID tracking, fine-tuning, and annotated video UI:** out of scope for a CSV-output baseline and 15-hour time target.
 
 # 7. How to reproduce your results (point to your setup.md)
 
-Follow [setup.md](setup.md) to run on a new video, or download the upstream
-research-only sample and run `python -m pipeline.benchmark` for the table
-metrics. Unit tests are reproduced with `python -m pytest -q`.
+Follow [setup.md](setup.md) for Google Colab (T4) setup, local installation, CLI options, and exact commands to reproduce `python -m pytest -q`, `python -m pipeline.eval_plates` (`openalpr/benchmarks`), `python -m pipeline.benchmark` (LMV-LP sample), and the Pexels Indian traffic stress run.

@@ -1,18 +1,34 @@
 # Setup and run
 
-## Google Colab (free T4)
+## Output location
 
-1. Start a new Colab notebook and, if available, choose **Runtime → Change
-   runtime type → T4 GPU**. The code falls back to CPU if CUDA is unavailable.
-2. Clone this public repository and install dependencies:
+By default, the pipeline writes **`results.csv`** to the **current working
+directory** (in the Colab steps below, that is
+`/content/traffic-vehicle-pipeline/results.csv`). Pass `--output /path/to/file.csv`
+to write it somewhere else. The CSV is written atomically and contains exactly
+these columns:
+
+`vehicle_class,plate_text,first_seen_seconds`
+
+## Google Colab (free T4 GPU, no Drive mount, no API keys)
+
+1. Open a fresh Colab notebook and select **Runtime → Change runtime type → T4 GPU**.
+   (The code falls back cleanly to CPU if CUDA is unavailable.)
+2. Clone this repository and install dependencies:
 
    ```python
    !git clone https://github.com/Akshat577/traffic-vehicle-pipeline.git
    %cd traffic-vehicle-pipeline
-   !python -m pip install -r requirements.txt
+   !python -m pip install -q -r requirements.txt
    ```
 
-3. Upload a video from your computer (no Drive mount or API key is needed):
+   *(Optional GPU acceleration for plate OCR/detection: `onnxruntime` in
+   `fast-alpr[onnx]` runs on CPU while YOLO11s/ByteTrack runs on the T4 GPU.
+   Because tiny crops are skipped and each track stops after 5 accepted reads,
+   CPU ONNX is already fast enough for short videos. If you want CUDA ONNX as
+   well, swap `fast-alpr[onnx]` for `fast-alpr[onnx-gpu]` in a fresh runtime.)*
+
+3. Upload a video file directly from your computer:
 
    ```python
    from google.colab import files
@@ -20,92 +36,97 @@
    video_path = next(iter(uploaded))
    ```
 
-4. Run the pipeline:
+4. Run the pipeline on the uploaded video:
 
    ```python
    !python -m pipeline.run --video "$video_path" --output results.csv
    ```
 
-   The one required output file is `results.csv` in the repository's current
-   working directory (the Colab notebook's `/content/traffic-vehicle-pipeline`
-   directory in the commands above). Download it with:
+   First run downloads `yolo11s.pt`, `yolo-v9-t-384-license-plates-end2end.onnx`,
+   and `cct_s_v2_global.onnx` automatically (internet access required; no API
+   keys needed). Progress is printed every 10 seconds.
+
+5. Download the output file:
 
    ```python
    files.download("results.csv")
    ```
 
-The first run downloads YOLO11n and the selected plate-recognition model
-weights. FastALPR is the default; `--plate-engine hyperlpr3` selects the
-Chinese-plate backend. Keep internet access enabled while installing and
-during first inference. There are no credentials or mounted storage
-requirements.
+Expected runtime: on a 58.83-second, 2560x1440 dense traffic video (1,765 frames),
+the default configuration ran at **8.7 FPS (202.2 s)** on Apple MPS + CPU ONNX;
+lower-resolution (1080p) or less dense videos run faster. For a quick smoke test,
+pass `--max-seconds 10`.
 
-## Local setup
-
-Use Python 3.10 or newer:
+## Local setup (Python 3.10+)
 
 ```bash
 git clone https://github.com/Akshat577/traffic-vehicle-pipeline.git
 cd traffic-vehicle-pipeline
 python -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate  # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python -m pipeline.run --video /path/to/traffic.mp4 --output results.csv
 ```
 
-On Windows, activate the environment with `.venv\Scripts\activate`.
+### Optional Chinese-plate backend (`hyperlpr3`)
 
-## Options
+`hyperlpr3` is intentionally **not** in `requirements.txt` because it pulls in
+non-headless `opencv-python` and web-server packages (`fastapi`, `uvicorn`)
+that are unnecessary for Latin-script traffic and risk dependency conflicts in
+fresh Colab environments. To reproduce the LMV-LP Chinese-plate benchmark:
+
+```bash
+python -m pip install hyperlpr3==0.1.3
+```
+
+## CLI options
 
 ```text
 python -m pipeline.run --video INPUT [--output results.csv]
-                       [--plate-stride 5] [--plate-engine fastalpr|hyperlpr3]
+                       [--detector-model yolo11s.pt] [--imgsz 960]
+                       [--plate-stride 10] [--plate-engine fastalpr|hyperlpr3]
+                       [--plate-detector-model yolo-v9-t-384-license-plate-end2end]
+                       [--ocr-model cct-s-v2-global-model]
                        [--plate-input vehicle-crops|full-frame]
+                       [--min-crop-width 96] [--min-crop-height 72]
+                       [--min-plate-conf 0.7] [--min-plate-chars 4]
+                       [--max-plate-reads-per-track 5]
+                       [--plate-voting consensus|exact]
                        [--min-track-seconds 0.333] [--max-seconds N]
 ```
 
-- `--output`: destination CSV; defaults to `results.csv` in the current
-  directory. The CSV has exactly `vehicle_class`, `plate_text`, and
-  `first_seen_seconds` columns.
-- `--plate-stride`: run plate detection on every Nth frame; defaults to 5.
-  Vehicle detection/tracking still runs on every frame.
-- `--plate-engine`: defaults to `fastalpr`, intended for general Latin-script
-  plates; choose `hyperlpr3` for Chinese plates. The backend does not change
-  the rest of the detection, tracking, or aggregation pipeline.
-- `--plate-input`: defaults to `vehicle-crops`, running the plate recognizer
-  once per detected vehicle crop; choose `full-frame` for the whole image.
-  Crop boxes are clipped to image bounds, and detected plate coordinates are
-  translated back to full-frame coordinates before association.
-- `--min-track-seconds`: discard tracks seen in fewer frames than this duration
-  (default: one third of a second). At 30 FPS this requires 10 tracked frames.
-  Use `0` to disable the filter. Short legitimate appearances can be dropped.
-- `--max-seconds`: optional cap useful for a quick smoke test.
+- `--detector-model` / `--imgsz`: Ultralytics COCO detector and inference size
+  (defaults: `yolo11s.pt`, `960`). On the Pexels clip, raising from
+  `yolo11n.pt@640` to `yolo11s.pt@960` raised detected motorcycle tracks from 1
+  to 26 and truck tracks from 29 to 73.
+- `--plate-stride`: run plate recognition every Nth frame (default: `10`, i.e.
+  3x/second at 30 FPS). Vehicle tracking still runs on every frame.
+- `--plate-detector-model` / `--ocr-model`: FastALPR ONNX models (defaults:
+  `yolo-v9-t-384-license-plate-end2end` and `cct-s-v2-global-model`).
+- `--min-crop-width` / `--min-crop-height`: skip plate OCR on vehicle crops
+  smaller than 96x72 px (distant vehicles rarely yield readable plates). Set to
+  `0` to disable.
+- `--min-plate-conf` / `--min-plate-chars`: discard OCR reads below mean
+  confidence `0.7` or shorter than `4` alphanumeric characters.
+- `--max-plate-reads-per-track`: stop querying plate OCR for a track once it
+  accumulates 5 accepted reads (`0` disables early stopping).
+- `--plate-voting`: `consensus` (default) chooses the confidence-weighted modal
+  string length and votes per character position across frames; `exact` votes
+  over whole normalized strings.
+- `--min-track-seconds`: discard tracks seen for fewer than `ceil(fps * value)`
+  frames (default: `1/3` second = 10 frames at 30 FPS). Use `0` to disable.
+- `--plate-engine`: `fastalpr` (default, Latin-script) or `hyperlpr3` (optional
+  Chinese-plate backend).
 
-The vehicle classes use COCO IDs for car, motorcycle, bus, and truck.
-ByteTrack IDs define a unique vehicle; if tracking loses and later reacquires a
-vehicle, it can be counted more than once. The plate text is the confidence-
-weighted vote across recognized frames, and is blank if no plate is read.
-
-## Tests and evaluation
-
-Run tests:
+## Unit tests
 
 ```bash
 python -m pytest -q
 ```
 
-To evaluate a new labeled video, prepare a UTF-8 CSV with the exact output
-columns and one manually labeled row per vehicle, then run:
+## Reproducing every evaluation in `report.md`
 
-```bash
-python -m pipeline.evaluate \
-  --predictions results.csv \
-  --ground-truth labels.csv \
-  --time-tolerance 1.0
-```
-
-The report's synthetic evaluator sanity check (not model accuracy) is
-reproducible with:
+### 1. Synthetic evaluator sanity check
 
 ```bash
 python -m pipeline.evaluate \
@@ -114,14 +135,35 @@ python -m pipeline.evaluate \
   --time-tolerance 0.5
 ```
 
-### Reproduce the LMV-LP sample benchmark
+### 2. Real Latin-script plate benchmark (`openalpr/benchmarks`, 444 US/EU/BR images)
 
-The upstream sample is about 369 MB. Its dataset page says it is for academic
-research only and not commercial use; review those terms before downloading.
-The images/labels and outputs contain readable plate information. Keep them
-local, do not commit them, and do not upload benchmark CSVs.
+```bash
+git clone --depth 1 https://github.com/openalpr/benchmarks.git /tmp/openalpr_benchmarks
 
-In Colab, download and extract only the sequence used in the report:
+# Upgraded default config (t-384 + cct-s-v2, conf >= 0.7, len >= 4)
+python -m pipeline.eval_plates \
+  --dataset-root /tmp/openalpr_benchmarks \
+  --ocr-model cct-s-v2-global-model \
+  --min-plate-conf 0.7 \
+  --min-plate-chars 4 \
+  --ocr-device cpu
+
+# Previous baseline config (t-384 + cct-xs-v2, unfiltered)
+python -m pipeline.eval_plates \
+  --dataset-root /tmp/openalpr_benchmarks \
+  --ocr-model cct-xs-v2-global-model \
+  --min-plate-conf 0.0 \
+  --min-plate-chars 1 \
+  --ocr-device cpu
+```
+
+The script prints aggregate JSON metrics only (no images or plate strings).
+
+### 3. LMV-LP sample sequence benchmark (Chinese, car-only)
+
+The upstream sample is ~369 MB and states it is for academic research only.
+Install optional `hyperlpr3` first (`python -m pip install hyperlpr3==0.1.3`),
+then download and extract `static2move/336`:
 
 ```python
 !python -m pip install gdown
@@ -133,73 +175,55 @@ In Colab, download and extract only the sequence used in the report:
   -d /content/lmv-lp
 ```
 
-Then run the benchmark from the repository root:
+Run the earlier baseline configuration:
 
 ```bash
 python -m pipeline.benchmark \
   --dataset-root /content/lmv-lp/LMV-LP-Sample \
   --sequence static2move/336 \
   --fps 30 \
+  --detector-model yolo11n.pt \
+  --imgsz 640 \
   --plate-stride 5 \
   --time-tolerance 0.5 \
   --plate-engine hyperlpr3 \
-  --plate-input vehicle-crops
+  --plate-input vehicle-crops \
+  --min-plate-conf 0.0 \
+  --min-plate-chars 1
 ```
 
-The published sample contains ordered JPEG frames and per-frame JSON labels,
-not the original video. The benchmark reconstructs a temporary MP4 at the
-specified synthetic FPS, derives one ground-truth row per annotated car ID,
-runs inference with the Chinese-plate backend, prints aggregate metrics only,
-and deletes its temporary video/CSV. `first_seen_seconds` therefore follows
-the assumed 30 FPS cadence, not verified source timestamps. To reproduce the
-initial FastALPR comparison, replace `--plate-engine hyperlpr3` with
-`--plate-engine fastalpr`. To evaluate another included sequence, change
-`--sequence` to `move2move/137` or `move2static/168`.
+### 4. Indian fixed-camera traffic stress run (Pexels, unlabeled)
 
-Vehicles are matched by first-seen time (within the tolerance), without using
-class or plate text to make the match. The matcher preserves timestamp order;
-this is ambiguous when vehicles enter in parallel lanes at nearly the same
-time. Count precision/recall/F1 use matched rows, class accuracy is over
-matched rows, and plate exact-match rate is over matched rows whose reference
-plate is nonempty. Plate comparison ignores case and non-alphanumeric
-characters. A `null` rate means its denominator is empty.
-
-### Reproduce the Indian-traffic qualitative stress run
-
-The report also uses a 58.83-second Pexels clip as a qualitative performance
-check, not a labeled accuracy benchmark. It is the “Bustling Urban Traffic on
-a Sunny Day” clip at
-https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/
-and is covered by the [Pexels License](https://www.pexels.com/license/).
-Download the 2560x1440 rendition and keep all output files private because
-they may contain readable plate text:
+Source: “Bustling Urban Traffic on a Sunny Day”
+(https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/,
+[Pexels License](https://www.pexels.com/license/)). Keep all downloaded footage
+and generated CSVs private:
 
 ```bash
 curl -L \
   'https://videos.pexels.com/video-files/31046750/13269669_2560_1440_30fps.mp4' \
   -o /tmp/pexels-indian-traffic.mp4
+
 python -m pipeline.run \
   --video /tmp/pexels-indian-traffic.mp4 \
-  --output /tmp/pexels-crops.csv \
-  --plate-engine fastalpr \
-  --plate-input vehicle-crops \
-  --min-track-seconds 0.3333333333
-python -m pipeline.run \
-  --video /tmp/pexels-indian-traffic.mp4 \
-  --output /tmp/pexels-full-frame.csv \
-  --plate-engine fastalpr \
-  --plate-input full-frame \
-  --min-track-seconds 0.3333333333
+  --output /tmp/pexels-final.csv
 ```
 
-In the recorded Apple MPS run, these commands emitted 145 and one nonempty
-plate rows respectively (364 vehicle rows each). These are raw output counts,
-not correct-read counts; no manual labels were created for this clip. Timings
-depend on hardware and model providers.
+### 5. Evaluating your own labeled video
 
-## Privacy and data
+Prepare a UTF-8 CSV with columns `vehicle_class,plate_text,first_seen_seconds`
+and run:
 
-Use only footage you are licensed or authorized to process. Plates and the
-generated CSV can identify people: keep both private, restrict access, and
-delete them when no longer needed. Do not commit footage, readable plate
-images, or results containing plate text to a public repository.
+```bash
+python -m pipeline.evaluate \
+  --predictions results.csv \
+  --ground-truth labels.csv \
+  --time-tolerance 1.0
+```
+
+## Privacy and data handling
+
+Do not commit raw traffic footage, unblurred plate images, or CSV outputs
+containing plate text to a public repository. Keep downloaded datasets and
+generated `results.csv` files local or in non-public storage, and blur plate
+regions in any stills included in reports.
