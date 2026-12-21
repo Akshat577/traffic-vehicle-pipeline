@@ -2,7 +2,7 @@
 
 - Built a pipeline that tracks cars, motorcycles, buses, and trucks and writes one `results.csv` row per vehicle.
 - With a one-third-second track filter: count precision 0.810, recall 0.895, F1 0.850; class accuracy 0.912.
-- On the same sample without filtering, count F1 was 0.679. Crop input read 15/28 plates; 2/28 were exact (0.071).
+- On the same sample without filtering, count F1 was 0.679. On a separate Indian clip, crop inference produced 145 nonempty plate reads versus one with full-frame input (not accuracy).
 - Results are narrow: one car-only sequence reconstructed at an assumed 30 FPS; these results do not establish performance on other classes or locations.
 
 # 2. Data
@@ -42,6 +42,14 @@ At inference, the pipeline uses public pretrained models:
   sample is Chinese; FastALPR remains the default for general Latin-script
   traffic. Check upstream for terms on downloaded model artifacts.
 
+For a qualitative stress run, I also used the 58.83-second, 2560x1440
+[“Bustling Urban Traffic on a Sunny Day” Pexels clip](https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/)
+by aksinfo7 universe. Its page describes a wide shot of traffic in India; it
+is available under the [Pexels License](https://www.pexels.com/license/), which
+allows free use and adaptation subject to its restrictions. Four report stills
+are included with plate areas blurred. The clip and any OCR output were not
+committed.
+
 For the dataset benchmark, non-alphanumeric characters were removed while
 preserving Unicode letters/digits, and the most frequent label per track was
 used as ground truth. Eight vehicles had no usable plate string after
@@ -78,7 +86,9 @@ text to match.
 | HyperLPR3 plate read coverage / exact match, full frame | 0.571 (16/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
 | HyperLPR3 plate read coverage / exact match, vehicle crops | 0.536 (15/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
 | FastALPR baseline plate read coverage / exact match, unfiltered | 0.433 (13/30) / 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence; earlier baseline |
-| Focused tests | 18/18 passed | 18 tests | Synthetic fixtures and mocked adapters |
+| FastALPR nonempty plate rows, Pexels full-frame vs crops | 1/364 vs 145/364 | 364 predicted tracks per run | 58.83-second Pexels Indian traffic clip; labels unavailable |
+| Local run time, full-frame vs crops | 83.57 s vs 125.44 s | One 58.83-second clip | Apple MPS; not a Colab T4 measurement |
+| Focused tests | 20/20 passed | 20 tests | Synthetic fixtures and mocked adapters |
 
 Count metrics use an order-preserving timestamp match with a 0.5-second
 tolerance. The denominator for plate metrics excludes matched vehicles with
@@ -88,6 +98,8 @@ had zero exact plate matches. The synthetic evaluator
 fixtures are also runnable as documented in `setup.md`; their metrics are a
 harness check, not model performance. The HyperLPR3 benchmark ran on Python
 3.12.9 and Ultralytics 8.4.240 on Apple MPS; other runtimes may vary.
+The Pexels figures are inference-output counts only: the clip has no labels,
+so 145 reads must not be interpreted as correct plates.
 
 # 5. Where it fails
 
@@ -102,10 +114,23 @@ This Chinese-script sample does not establish whether crops help on Indian
 plates. Choosing a backend for the plate script alone does not solve
 recognition errors or track-level aggregation.
 
+The Pexels clip contains dense mixed traffic, shadows, distant vehicles, and
+partial edge views. The ID overlays below illustrate observed failure
+conditions; they are qualitative examples, not human-verified accuracy labels.
+
+| Frame | Observed condition and likely cause |
+|---|---|
+| ![Pexels traffic at 0 seconds, plate areas blurred](report_images/example_00s.jpg) | Overlapping foreground boxes and deep tree shadow make vehicle/plate association ambiguous. |
+| ![Pexels traffic at 20 seconds, plate areas blurred](report_images/example_20s.jpg) | Dense parallel lanes and partial occlusions increase ID switches and cross-vehicle plate association. |
+| ![Pexels traffic at 36 seconds, plate areas blurred](report_images/example_36s.jpg) | A truck enters at the right image boundary; truncation can shorten its track and clip its plate crop. |
+| ![Pexels traffic at 52 seconds, plate areas blurred](report_images/example_52s.jpg) | A small scooter is visible near the lower edge without a vehicle box; small scale and boundary position contribute to missed detections. |
+
 - ByteTrack can lose IDs during occlusion, crowded traffic, abrupt camera
   motion, or long gaps; a lost-and-reacquired vehicle can become two rows.
 - This sample labels cars only; it cannot establish accuracy for motorcycles,
   buses, or trucks. Time-only matching can also pair nearby events incorrectly.
+- COCO has no auto-rickshaw class. Auto-rickshaws therefore have no dedicated
+  output class and may be mapped to another vehicle category.
 - Plate OCR degrades with motion blur, glare, small plates, oblique views,
   occlusion, and plate layouts or scripts unlike the pretrained model's data.
 - Timestamp-only evaluation can pair the wrong vehicles when multiple lanes
@@ -117,6 +142,9 @@ recognition errors or track-level aggregation.
 
 - No evaluation across all sample sequences, independent locations, or
   non-car classes; this run covers one sequence only.
+- The Indian Pexels clip was run as a qualitative stress test but was not
+  manually labeled, so it has no accuracy score. A fresh Colab T4 run was not
+  available in this environment; the reported timing is local Apple MPS only.
 - No local plate fine-tuning, plate-format validation, line-crossing counting,
   or manual ID-switch correction; the baseline uses pretrained weights and
   tracker IDs.

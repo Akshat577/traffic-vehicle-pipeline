@@ -164,6 +164,39 @@ matched rows, and plate exact-match rate is over matched rows whose reference
 plate is nonempty. Plate comparison ignores case and non-alphanumeric
 characters. A `null` rate means its denominator is empty.
 
+### Reproduce the Indian-traffic qualitative stress run
+
+The report also uses a 58.83-second Pexels clip as a qualitative performance
+check, not a labeled accuracy benchmark. It is the “Bustling Urban Traffic on
+a Sunny Day” clip at
+https://www.pexels.com/video/bustling-urban-traffic-on-a-sunny-day-31046750/
+and is covered by the [Pexels License](https://www.pexels.com/license/).
+Download the 2560x1440 rendition and keep all output files private because
+they may contain readable plate text:
+
+```bash
+curl -L \
+  'https://videos.pexels.com/video-files/31046750/13269669_2560_1440_30fps.mp4' \
+  -o /tmp/pexels-indian-traffic.mp4
+python -m pipeline.run \
+  --video /tmp/pexels-indian-traffic.mp4 \
+  --output /tmp/pexels-crops.csv \
+  --plate-engine fastalpr \
+  --plate-input vehicle-crops \
+  --min-track-seconds 0.3333333333
+python -m pipeline.run \
+  --video /tmp/pexels-indian-traffic.mp4 \
+  --output /tmp/pexels-full-frame.csv \
+  --plate-engine fastalpr \
+  --plate-input full-frame \
+  --min-track-seconds 0.3333333333
+```
+
+In the recorded Apple MPS run, these commands emitted 145 and one nonempty
+plate rows respectively (364 vehicle rows each). These are raw output counts,
+not correct-read counts; no manual labels were created for this clip. Timings
+depend on hardware and model providers.
+
 ## Privacy and data
 
 Use only footage you are licensed or authorized to process. Plates and the

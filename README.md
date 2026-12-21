@@ -6,10 +6,11 @@ and the first-seen timestamp. It uses YOLO11n + ByteTrack for detection/tracking
 and FastALPR for plate detection and OCR by default. HyperLPR3 can be selected
 for Chinese plates.
 
-**Status:** the pipeline has been run on one 300-frame sequence from the
-research-only LMV-LP sample. Count/class/plate metrics and their scope are in
-[report.md](report.md); this is a narrow, car-only sample, not a broad
-real-world accuracy claim.
+**Status:** the pipeline has been quantitatively evaluated on one 300-frame,
+car-only sequence from the research-only LMV-LP sample and run qualitatively
+on a separate Indian traffic clip without ground-truth labels. Results and
+limitations are in [report.md](report.md); these are narrow tests, not broad
+real-world accuracy claims.
 
 ## Quick start
 
