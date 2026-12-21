@@ -2,7 +2,7 @@
 
 - Built a pipeline that tracks cars, motorcycles, buses, and trucks and writes one `results.csv` row per vehicle.
 - With a one-third-second track filter: count precision 0.810, recall 0.895, F1 0.850; class accuracy 0.912.
-- On the same sample without filtering, count F1 was 0.679; HyperLPR3 exact plate match was 2/28 filtered matches (0.071).
+- On the same sample without filtering, count F1 was 0.679. Crop input read 15/28 plates; 2/28 were exact (0.071).
 - Results are narrow: one car-only sequence reconstructed at an assumed 30 FPS; these results do not establish performance on other classes or locations.
 
 # 2. Data
@@ -53,11 +53,12 @@ YOLO11n detects COCO vehicle classes on each frame; ByteTrack supplies temporary
 track IDs. Observations sharing an ID are collapsed to one row, with the most
 frequent class and earliest timestamp. Tracks with fewer than 10 observed
 frames at 30 FPS are discarded by default; `--min-track-seconds` scales the
-threshold with the input video FPS. FastALPR runs every fifth frame by
-default; HyperLPR3 can be selected for Chinese plates. A detected plate is
-assigned to the smallest vehicle box containing its center; normalized OCR
-strings are accumulated and the highest confidence-sum vote is written. The
-output is sorted by first-seen time and written atomically to `results.csv`.
+threshold with the input video FPS. FastALPR runs on each vehicle crop every
+fifth frame by default; HyperLPR3 can be selected for Chinese plates. Crop
+detections are translated back to full-frame coordinates and assigned to the
+smallest containing vehicle. Normalized OCR strings are accumulated and the
+highest confidence-sum vote is written. The output is sorted by first-seen
+time and written atomically to `results.csv`.
 
 The benchmark script reconstructs the labeled frame sequence as a temporary
 video, runs the same pipeline as a user-supplied video, and compares output
@@ -74,7 +75,8 @@ text to match.
 | Vehicle count precision / recall / F1, no track filter | 0.514 / 1.000 / 0.679 | 74 predicted tracks; 38 labeled vehicles; 38 matches | LMV-LP sample, `static2move/336`; HyperLPR3 |
 | Vehicle count precision / recall / F1, 10-frame filter | 0.810 / 0.895 / 0.850 | 42 predicted tracks; 38 labels; 34 matches | Same sequence; minimum duration 0.333 s |
 | Vehicle class accuracy, 10-frame filter | 0.912 (31/34) | 34 time-matched vehicles | Same sequence; all reference labels are car |
-| HyperLPR3 plate read coverage / exact match, filtered | 0.571 (16/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence |
+| HyperLPR3 plate read coverage / exact match, full frame | 0.571 (16/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
+| HyperLPR3 plate read coverage / exact match, vehicle crops | 0.536 (15/28) / 0.071 (2/28) | 28 matched vehicles with usable plate labels | Same sequence; 10-frame filter |
 | FastALPR baseline plate read coverage / exact match, unfiltered | 0.433 (13/30) / 0.000 (0/30) | 30 matched vehicles with usable plate labels | Same sequence; earlier baseline |
 | Focused tests | 18/18 passed | 18 tests | Synthetic fixtures and mocked adapters |
 
@@ -94,7 +96,10 @@ second threshold reduced this to 42 tracks, with 34/38 reference vehicles
 matched; short true tracks may be discarded alongside fragmented false tracks.
 Plate OCR remains weak even with the Chinese-specific backend: after filtering,
 it read text for 16 of 28 matched vehicles with usable labels, but only two
-matched exactly. Choosing a backend for the plate script alone does not solve
+matched exactly. Vehicle crops did not improve this sample: read coverage
+fell slightly (16/28 to 15/28), while exact matches were unchanged (2/28).
+This Chinese-script sample does not establish whether crops help on Indian
+plates. Choosing a backend for the plate script alone does not solve
 recognition errors or track-level aggregation.
 
 - ByteTrack can lose IDs during occlusion, crowded traffic, abrupt camera

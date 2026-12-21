@@ -3,6 +3,8 @@ import sys
 from types import SimpleNamespace
 
 from pipeline import run
+from pipeline.core import Box
+from pipeline.recognizers import PlateRead
 
 
 class FakeTensor:
@@ -14,6 +16,45 @@ class FakeTensor:
 
     def tolist(self):
         return self.values
+
+
+class FakeFrame:
+    shape = (100, 150, 3)
+
+    def __init__(self):
+        self.crop = None
+
+    def __getitem__(self, selection):
+        self.crop = selection
+        return object()
+
+
+def test_vehicle_crop_plate_boxes_are_translated_to_frame_coordinates():
+    frame = FakeFrame()
+    reader = SimpleNamespace(
+        predict=lambda crop: [PlateRead(Box(10, 20, 30, 30), "AB123", 0.9)]
+    )
+
+    readings = run.read_plate_detections(
+        frame,
+        [(1, Box(-5, 10, 50, 80))],
+        reader,
+        "vehicle-crops",
+    )
+
+    assert frame.crop == (slice(10, 80), slice(0, 50))
+    assert readings == [PlateRead(Box(10, 30, 30, 40), "AB123", 0.9)]
+
+
+def test_full_frame_plate_input_calls_reader_once_without_cropping():
+    frame = object()
+    expected = [PlateRead(Box(1, 2, 3, 4), "AB123", 0.8)]
+    reader = SimpleNamespace(predict=lambda image: expected)
+
+    assert (
+        run.read_plate_detections(frame, [], reader, "full-frame")
+        == expected
+    )
 
 
 def test_process_video_writes_tracked_vehicle_row(tmp_path, monkeypatch):
@@ -71,7 +112,15 @@ def test_process_video_writes_tracked_vehicle_row(tmp_path, monkeypatch):
     video_path.touch()
     output_path = tmp_path / "results.csv"
 
-    assert run.process_video(video_path, output_path, min_track_seconds=0) == 1
+    assert (
+        run.process_video(
+            video_path,
+            output_path,
+            min_track_seconds=0,
+            plate_input="full-frame",
+        )
+        == 1
+    )
     with output_path.open(newline="", encoding="utf-8") as source:
         assert list(csv.DictReader(source)) == [
             {

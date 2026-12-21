@@ -60,6 +60,7 @@ On Windows, activate the environment with `.venv\Scripts\activate`.
 ```text
 python -m pipeline.run --video INPUT [--output results.csv]
                        [--plate-stride 5] [--plate-engine fastalpr|hyperlpr3]
+                       [--plate-input vehicle-crops|full-frame]
                        [--min-track-seconds 0.333] [--max-seconds N]
 ```
 
@@ -71,6 +72,10 @@ python -m pipeline.run --video INPUT [--output results.csv]
 - `--plate-engine`: defaults to `fastalpr`, intended for general Latin-script
   plates; choose `hyperlpr3` for Chinese plates. The backend does not change
   the rest of the detection, tracking, or aggregation pipeline.
+- `--plate-input`: defaults to `vehicle-crops`, running the plate recognizer
+  once per detected vehicle crop; choose `full-frame` for the whole image.
+  Crop boxes are clipped to image bounds, and detected plate coordinates are
+  translated back to full-frame coordinates before association.
 - `--min-track-seconds`: discard tracks seen in fewer frames than this duration
   (default: one third of a second). At 30 FPS this requires 10 tracked frames.
   Use `0` to disable the filter. Short legitimate appearances can be dropped.
@@ -137,7 +142,8 @@ python -m pipeline.benchmark \
   --fps 30 \
   --plate-stride 5 \
   --time-tolerance 0.5 \
-  --plate-engine hyperlpr3
+  --plate-engine hyperlpr3 \
+  --plate-input vehicle-crops
 ```
 
 The published sample contains ordered JPEG frames and per-frame JSON labels,

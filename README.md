@@ -26,6 +26,8 @@ Select the Chinese-plate OCR backend with `--plate-engine hyperlpr3`; the
 default `fastalpr` backend is intended for general Latin-script plates.
 By default, tracks shorter than one third of a second are filtered to reduce
 fragmentation noise; adjust this with `--min-track-seconds`.
+Plate recognition runs on detected vehicle crops by default. Use
+`--plate-input full-frame` to compare with whole-frame inference.
 
 Run the unit tests with:
 
