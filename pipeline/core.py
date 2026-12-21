@@ -74,7 +74,9 @@ class VehicleAccumulator:
             return
         record.plate_votes[normalized].append(max(0.0, confidence))
 
-    def rows(self) -> list[dict[str, str | float]]:
+    def rows(self, min_frames: int = 0) -> list[dict[str, str | float]]:
+        if min_frames < 0:
+            raise ValueError("min_frames cannot be negative")
         return [
             {
                 "vehicle_class": record.vehicle_class(),
@@ -85,6 +87,7 @@ class VehicleAccumulator:
                 self._records.values(),
                 key=lambda item: (item.first_seen_seconds, item.track_id),
             )
+            if sum(record.class_votes.values()) >= min_frames
         ]
 
 

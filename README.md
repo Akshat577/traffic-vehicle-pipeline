@@ -24,6 +24,8 @@ and data-handling notes.
 
 Select the Chinese-plate OCR backend with `--plate-engine hyperlpr3`; the
 default `fastalpr` backend is intended for general Latin-script plates.
+By default, tracks shorter than one third of a second are filtered to reduce
+fragmentation noise; adjust this with `--min-track-seconds`.
 
 Run the unit tests with:
 

@@ -71,7 +71,7 @@ def test_process_video_writes_tracked_vehicle_row(tmp_path, monkeypatch):
     video_path.touch()
     output_path = tmp_path / "results.csv"
 
-    assert run.process_video(video_path, output_path) == 1
+    assert run.process_video(video_path, output_path, min_track_seconds=0) == 1
     with output_path.open(newline="", encoding="utf-8") as source:
         assert list(csv.DictReader(source)) == [
             {

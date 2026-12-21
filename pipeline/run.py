@@ -53,6 +53,7 @@ def process_video(
     plate_stride: int = 5,
     max_seconds: float | None = None,
     plate_engine: str = "fastalpr",
+    min_track_seconds: float = 1 / 3,
 ) -> int:
     if plate_stride < 1:
         raise ValueError("plate_stride must be at least 1")
@@ -62,6 +63,8 @@ def process_video(
         not math.isfinite(max_seconds) or max_seconds <= 0
     ):
         raise ValueError("max_seconds must be greater than 0")
+    if not math.isfinite(min_track_seconds) or min_track_seconds < 0:
+        raise ValueError("min_track_seconds must be finite and non-negative")
     if not video_path.is_file():
         raise FileNotFoundError(f"Video not found: {video_path}")
 
@@ -140,7 +143,8 @@ def process_video(
     finally:
         capture.release()
 
-    rows = accumulator.rows()
+    min_frames = math.ceil(fps * min_track_seconds)
+    rows = accumulator.rows(min_frames=min_frames)
     write_results(output_path, rows)
     return len(rows)
 
@@ -169,6 +173,12 @@ def parse_args() -> argparse.Namespace:
         help="Use global Latin OCR or Chinese-plate OCR (default: fastalpr)",
     )
     parser.add_argument(
+        "--min-track-seconds",
+        type=float,
+        default=1 / 3,
+        help="Discard tracks seen for less than this duration (default: 0.333)",
+    )
+    parser.add_argument(
         "--max-seconds",
         type=float,
         help="Optionally stop after this many seconds of video",
@@ -184,6 +194,7 @@ def main() -> None:
         plate_stride=args.plate_stride,
         max_seconds=args.max_seconds,
         plate_engine=args.plate_engine,
+        min_track_seconds=args.min_track_seconds,
     )
     print(f"Wrote {count} vehicle rows to {args.output.resolve()}")
 

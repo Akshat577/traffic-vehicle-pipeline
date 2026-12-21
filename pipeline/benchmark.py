@@ -118,6 +118,7 @@ def run_benchmark(
     plate_stride: int = 5,
     tolerance_seconds: float = 1.0,
     plate_engine: str = "hyperlpr3",
+    min_track_seconds: float = 1 / 3,
 ) -> dict[str, Any]:
     sequence_parts = Path(sequence).parts
     if len(sequence_parts) != 2 or any(part in {".", ".."} for part in sequence_parts):
@@ -140,6 +141,7 @@ def run_benchmark(
             predictions_path,
             plate_stride=plate_stride,
             plate_engine=plate_engine,
+            min_track_seconds=min_track_seconds,
         )
         predictions = read_rows(predictions_path)
     metrics = evaluate(predictions, truth, tolerance_seconds=tolerance_seconds)
@@ -150,6 +152,7 @@ def run_benchmark(
             "frames": frame_count,
             "playback_fps_assumption": fps,
             "plate_engine": plate_engine,
+            "min_track_seconds": min_track_seconds,
         }
     )
     return metrics
@@ -176,6 +179,7 @@ def main() -> None:
     )
     parser.add_argument("--plate-stride", type=int, default=5)
     parser.add_argument("--time-tolerance", type=float, default=1.0)
+    parser.add_argument("--min-track-seconds", type=float, default=1 / 3)
     parser.add_argument(
         "--plate-engine",
         choices=("fastalpr", "hyperlpr3"),
@@ -190,6 +194,7 @@ def main() -> None:
         plate_stride=args.plate_stride,
         tolerance_seconds=args.time_tolerance,
         plate_engine=args.plate_engine,
+        min_track_seconds=args.min_track_seconds,
     )
     print(json.dumps(metrics, indent=2))
 

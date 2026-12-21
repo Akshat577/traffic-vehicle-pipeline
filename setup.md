@@ -60,7 +60,7 @@ On Windows, activate the environment with `.venv\Scripts\activate`.
 ```text
 python -m pipeline.run --video INPUT [--output results.csv]
                        [--plate-stride 5] [--plate-engine fastalpr|hyperlpr3]
-                       [--max-seconds N]
+                       [--min-track-seconds 0.333] [--max-seconds N]
 ```
 
 - `--output`: destination CSV; defaults to `results.csv` in the current
@@ -71,6 +71,9 @@ python -m pipeline.run --video INPUT [--output results.csv]
 - `--plate-engine`: defaults to `fastalpr`, intended for general Latin-script
   plates; choose `hyperlpr3` for Chinese plates. The backend does not change
   the rest of the detection, tracking, or aggregation pipeline.
+- `--min-track-seconds`: discard tracks seen in fewer frames than this duration
+  (default: one third of a second). At 30 FPS this requires 10 tracked frames.
+  Use `0` to disable the filter. Short legitimate appearances can be dropped.
 - `--max-seconds`: optional cap useful for a quick smoke test.
 
 The vehicle classes use COCO IDs for car, motorcycle, bus, and truck.

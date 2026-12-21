@@ -19,13 +19,37 @@ def test_accumulator_keeps_one_row_and_aggregates_track_votes():
     accumulator.observe_plate(12, "AB123CD", 0.7)
     accumulator.observe_plate(12, "", 1.0)
 
-    assert accumulator.rows() == [
+    assert accumulator.rows(min_frames=3) == [
         {
             "vehicle_class": "car",
             "plate_text": "AB123CD",
             "first_seen_seconds": 1.5,
         }
     ]
+
+
+def test_rows_discards_tracks_shorter_than_minimum_frames():
+    accumulator = VehicleAccumulator()
+    accumulator.observe_vehicle(1, "car", 0.0)
+    accumulator.observe_vehicle(2, "truck", 1.0)
+    accumulator.observe_vehicle(2, "truck", 1.1)
+
+    assert accumulator.rows(min_frames=2) == [
+        {
+            "vehicle_class": "truck",
+            "plate_text": "",
+            "first_seen_seconds": 1.0,
+        }
+    ]
+
+
+def test_rows_rejects_negative_minimum_frames():
+    try:
+        VehicleAccumulator().rows(min_frames=-1)
+    except ValueError as error:
+        assert "min_frames cannot be negative" in str(error)
+    else:
+        raise AssertionError("Expected negative minimum to be rejected")
 
 
 def test_accumulator_rejects_non_target_classes():
